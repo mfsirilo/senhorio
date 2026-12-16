@@ -99,6 +99,10 @@
     display: grid;
     grid-template-columns: 1fr 1.25fr;
   }
+
+  .property-card-single {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Mesa em 3D */

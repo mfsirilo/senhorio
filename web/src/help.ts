@@ -84,6 +84,7 @@ export function whatNow(
           : leading
           ? 'O maior lance é seu. Aguarde os outros cobrirem ou passarem.'
           : 'Você já passou. Aguarde os outros decidirem, ou dê um lance se mudar de ideia.',
+        'Cada lance dá 13 segundos para os outros responderem. Quem não responder passa automaticamente.',
         'O leilão fecha quando todos os outros passam. Sem nenhum lance, a propriedade continua no Banco.',
       ],
     };
@@ -262,6 +263,7 @@ export function helpTopics(catalog: BoardCatalog, mode: GameMode | null): HelpTo
       question: 'Como compro uma propriedade?',
       answer: [
         'Pare em uma casa sem dono e toque em "Comprar". Se recusar, ela vai a leilão e todos podem dar lance, inclusive você.',
+        'No leilão, quem não der lance em 13 segundos passa automaticamente. Cada lance novo reinicia a contagem.',
       ],
     },
     {

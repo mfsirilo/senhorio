@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AuctionCountdown } from './AuctionCountdown';
 import {
   BoardCatalog,
   formatDollars,
@@ -117,6 +118,12 @@ function describeEventPT(ev: GameEvent): { badge: string; badgeColor: string; te
         badge: 'DESISTENCIA',
         badgeColor: 'text-light-error',
         text: `${p.player_name} desistiu da partida. Suas propriedades voltaram ao Banco.`,
+      };
+    case 'EVT_AUCTION_TIMED_OUT':
+      return {
+        badge: 'LEILÃO',
+        badgeColor: 'text-light-on-surface-variant',
+        text: `${p.player_name} não deu lance a tempo e passou.`,
       };
     case 'EVT_GAME_OVER':
       return {
@@ -386,6 +393,14 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
               Lance: {formatDollars(match.active_auction.highest_bid_dollars)}
             </span>
           </div>
+          <AuctionCountdown
+            auction={match.active_auction}
+            deciding={myActivePlayers.some(
+              (p) =>
+                p.id !== match.active_auction?.highest_bidder_id &&
+                !match.active_auction?.passed_player_ids?.includes(p.id)
+            )}
+          />
 
           <div className="flex flex-col gap-1.5">
             {match.players

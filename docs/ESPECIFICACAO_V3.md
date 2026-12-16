@@ -162,6 +162,11 @@ Fonte da verdade: `internal/domain/board/catalog.go`. Ao alterar o catálogo, at
 * Antes do início não há desistência: `POST /api/matches/{id}/leave` libera todos os assentos da conta, e a sala vazia é fechada.
 * Se só restarem jogadores virtuais (dois ou mais), a partida é encerrada sem vencedor.
 
+#### Prazo do leilão
+
+* Na abertura e a cada lance, os outros jogadores têm 13 segundos (`AuctionResponseTime`) para responder. Quem não responde passa automaticamente, e o leilão fecha: leva quem deu o maior lance ou, sem lances, a propriedade continua no Banco.
+* Quem encerra é o ator da partida, no servidor, mesmo com o jogador desconectado. O prazo fica em `active_auctions.expires_at`; a tela recebe o que resta em `expires_in_ms`.
+
 #### Jogador virtual (`is_bot`)
 
 * Entra por `POST /api/matches/{id}/bots` e sai por `POST /api/matches/{id}/bots/{playerID}/remove`, só antes do início e a pedido de quem tem assento na mesa. Não tem conta, e ninguém pode enviar comandos por ele.

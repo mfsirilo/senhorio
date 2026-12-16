@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { propertyAdvice } from '../property';
-import { BoardCatalog, BoardNodeSpec, formatMoneyCents, GameCommand, MatchState, Player } from '../types';
+import { currentRent, propertyAdvice } from '../property';
+import { BoardCatalog, BoardNodeSpec, formatMoneyCents, GameCommand, isOut, MatchState, Player } from '../types';
 
 /** Casa que o jogador desta tela precisa decidir se compra, se houver. */
 export function pendingPurchase(catalog: BoardCatalog, match: MatchState, me: Player | null): BoardNodeSpec | null {
@@ -9,27 +9,75 @@ export function pendingPurchase(catalog: BoardCatalog, match: MatchState, me: Pl
   return catalog.nodes.find((n) => n.index === match.pending_asset_index) || null;
 }
 
-interface PropertyCardProps {
+/** Casa clicada no tabuleiro. `click` muda a cada clique, para reabrir uma carta guardada. */
+export interface ViewedCard {
+  index: number;
+  click: number;
+}
+
+interface PropertyCardsProps {
   catalog: BoardCatalog;
   match: MatchState;
-  node: BoardNodeSpec;
-  me: Player;
+  me: Player | null;
+  /** Compra que espera a decisão de quem está nesta tela. */
+  purchase: BoardNodeSpec | null;
+  viewed: ViewedCard | null;
+  onCloseViewed: () => void;
   onSendCommand: (cmd: GameCommand) => void;
   /** Largura que a carta ocupa à direita do tabuleiro; 0 quando guardada. */
   onCover?: (px: number) => void;
 }
 
-/** Carta da propriedade em que o jogador parou. Monte com uma key por casa e turno. */
-export const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node, me, onSendCommand, onCover }) => {
+/** Carta sobre o tabuleiro: a da casa clicada, em qualquer turno, ou a da compra a decidir. */
+export const PropertyCards: React.FC<PropertyCardsProps> = ({ purchase, viewed, onCloseViewed, ...rest }) => {
+  const { match, me } = rest;
+  // Uma decisão nova passa à frente da carta que estava sendo consultada
+  const decision = purchase ? `${match.current_turn}-${purchase.index}-${match.current_player_order}` : '';
+  const lastDecision = useRef(decision);
+  useEffect(() => {
+    if (decision && decision !== lastDecision.current) onCloseViewed();
+    lastDecision.current = decision;
+  }, [decision]);
+
+  const node = viewed && rest.catalog.nodes.find((n) => n.index === viewed.index && n.purchase_price > 0);
+  if (node && node.index !== purchase?.index) {
+    return <PropertyCard key={`ver-${node.index}`} {...rest} node={node} buying={false} onClose={onCloseViewed} />;
+  }
+  if (!purchase || !me) return null;
+  return <PropertyCard key={`${decision}-${viewed?.click ?? 0}`} {...rest} node={purchase} buying />;
+};
+
+interface PropertyCardProps {
+  catalog: BoardCatalog;
+  match: MatchState;
+  node: BoardNodeSpec;
+  me: Player | null;
+  /** O jogador está decidindo a compra; senão, a carta é só para consulta. */
+  buying: boolean;
+  onClose?: () => void;
+  onSendCommand: (cmd: GameCommand) => void;
+  onCover?: (px: number) => void;
+}
+
+const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node, me, buying, onClose, onSendCommand, onCover }) => {
   const [hidden, setHidden] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => {
+    // No 2D o tabuleiro pode ser maior que a tela, e a carta abre no meio dele
+    if (!onCover && !hidden) cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     onCover?.(hidden ? 0 : (cardRef.current?.offsetWidth || 0) + 16);
     return () => onCover?.(0);
   }, [hidden]);
 
   const { rents, rentNote, pros, cons } = propertyAdvice(catalog, match, node, me);
-  const left = me.balance - node.purchase_price;
+  const asset = match.assets.find((a) => a.board_index === node.index);
+  const owner = match.players.find((p) => p.id === asset?.owner_player_id) || null;
+  const isPublic = !!asset?.is_publicly_owned;
+  const isMine = !!owner && owner.id === me?.id;
+  const rent = currentRent(catalog, match, node);
+  // Prós e contras só interessam a quem ainda pode comprar
+  const showAdvice = !!me && !isOut(me) && !owner && !isPublic && match.status !== 'FINISHED';
+  const left = (me?.balance ?? 0) - node.purchase_price;
   const lot = node.type === 'LAND_LOT';
 
   if (hidden) {
@@ -88,8 +136,8 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node
             </span>
             <button
               type="button"
-              aria-label="Guardar a carta e ver o tabuleiro"
-              onClick={() => setHidden(true)}
+              aria-label={buying ? 'Guardar a carta e ver o tabuleiro' : 'Fechar a carta'}
+              onClick={() => (onClose ? onClose() : setHidden(true))}
               className="w-9 h-9 inline-flex items-center justify-center rounded hover:bg-light-surface-container"
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
@@ -99,14 +147,46 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node
           </div>
         </header>
 
-        <div className="property-card-body overflow-y-auto overscroll-contain p-gutter-md">
+        <div className="flex items-center gap-2 px-gutter-md py-gutter-sm border-b border-light-outline-variant bg-light-surface-container">
+          {owner && !isPublic ? (
+            <span
+              className="w-5 h-5 shrink-0 rounded-full border-[1.5px] border-light-on-surface"
+              style={{ backgroundColor: owner.color }}
+              aria-hidden="true"
+            />
+          ) : (
+            <span className="material-symbols-outlined text-[20px] shrink-0" aria-hidden="true">
+              {isPublic ? 'account_balance' : 'sell'}
+            </span>
+          )}
+          <p className="min-w-0 break-words font-label text-label-lg text-light-on-surface">
+            {isPublic
+              ? 'Pública: uso gratuito para todos'
+              : owner
+              ? `Proprietário: ${owner.user_name}${isMine ? ' (você)' : ''}`
+              : 'Sem dono: está à venda'}
+            {owner && !isPublic && asset?.is_mortgaged && <span className="text-light-error"> • Hipotecada</span>}
+            {owner && !isPublic && lot && ` • Nível ${asset?.improvements_count ?? 0} de 5`}
+          </p>
+        </div>
+
+        <div className={`property-card-body ${showAdvice ? '' : 'property-card-single'} overflow-y-auto overscroll-contain p-gutter-md`}>
           <div className="flex flex-col gap-1.5">
-            {rents.length > 0 && (
+            {(owner || isPublic) && <p className="font-body text-body-md text-light-on-surface">{rent.text}</p>}
+            {rents.length > 0 && !isPublic && (
               <>
                 <h3 className="font-label text-label-md text-light-on-surface">Aluguel por visita</h3>
                 <dl className="grid grid-cols-3 gap-1">
-                  {rents.map((r) => (
-                    <div key={r.label} className="px-1 py-0.5 border border-light-outline-variant rounded-sm text-center">
+                  {rents.map((r, i) => (
+                    <div
+                      key={r.label}
+                      aria-current={i === rent.row || undefined}
+                      className={`px-1 py-0.5 border rounded-sm text-center ${
+                        i === rent.row
+                          ? 'border-light-on-surface ring-1 ring-light-on-surface bg-light-surface-container'
+                          : 'border-light-outline-variant'
+                      }`}
+                    >
                       <dt className="font-body text-body-sm text-light-on-surface-variant">{r.label}</dt>
                       <dd className="font-mono text-mono-md font-bold text-light-on-surface">{r.value}</dd>
                     </div>
@@ -114,14 +194,17 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node
                 </dl>
               </>
             )}
-            <p className="font-body text-body-sm text-light-on-surface-variant">{rentNote}</p>
+            {!isPublic && <p className="font-body text-body-sm text-light-on-surface-variant">{rentNote}</p>}
           </div>
+          {showAdvice && (
           <div className="flex flex-col gap-gutter-sm">
             {list('Vantagens', 'add_circle', 'text-light-secondary', pros)}
             {list('Desvantagens', 'do_not_disturb_on', 'text-light-error', cons)}
           </div>
+          )}
         </div>
 
+        {buying && me && (
         <footer className="px-gutter-md py-gutter-sm border-t border-light-outline-variant flex flex-col gap-1.5">
           <p className="font-body text-body-sm text-light-on-surface-variant">
             {left >= 0
@@ -146,6 +229,14 @@ export const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node
             </button>
           </div>
         </footer>
+        )}
+        {!buying && (isMine || showAdvice) && (
+          <p className="px-gutter-md py-gutter-sm border-t border-light-outline-variant font-body text-body-sm text-light-on-surface-variant">
+            {isMine
+              ? 'Para construir, vender ou hipotecar, use o painel da propriedade ao lado ou abaixo do tabuleiro.'
+              : 'Só dá para comprar ao parar nesta casa ou em um leilão dela.'}
+          </p>
+        )}
       </section>
     </div>
   );

@@ -8,6 +8,7 @@ import { SyncView } from './components/SyncView';
 import { canFullscreen, enterLandscapeFullscreen, isInstalled, leaveFullscreen } from './fullscreen';
 import { useMatchSocket } from './hooks/useMatchSocket';
 import { apiPost, clearSession, getToken, loadSessionUser, resolveActingPlayer, saveSession } from './session';
+import type { ViewedCard } from './components/PropertyCard';
 import { BoardCatalog, LaborSectorSpec, UserAccount } from './types';
 
 // Three.js só é baixado por quem abre a mesa em 3D
@@ -33,6 +34,7 @@ export const App: React.FC = () => {
   };
 
   const [selectedNodeIndex, setSelectedNodeIndex] = useState<number | null>(14);
+  const [viewedCard, setViewedCard] = useState<ViewedCard | null>(null);
   const [selectedSector, setSelectedSector] = useState<LaborSectorSpec | null>(null);
   const [boardMode, setBoardModeState] = useState<'2d' | '3d'>(() =>
     localStorage.getItem(BOARD_MODE_KEY) === '2d' ? '2d' : '3d'
@@ -167,6 +169,14 @@ export const App: React.FC = () => {
   };
 
   const actingPlayer = match ? resolveActingPlayer(match, controlPlayerId, currentUser?.id) : null;
+
+  // Clique no tabuleiro: seleciona no painel e abre a carta, seja de quem for o turno
+  const openNode = (idx: number) => {
+    setSelectedSector(null);
+    setSelectedNodeIndex(idx);
+    setViewedCard((v) => ({ index: idx, click: (v?.click ?? 0) + 1 }));
+  };
+  useEffect(() => setViewedCard(null), [activeMatchId]);
 
   const isAuthScreen = !currentUser;
 
@@ -360,10 +370,9 @@ export const App: React.FC = () => {
                   selectedNodeIndex={selectedNodeIndex}
                   lastDice={lastDice}
                   lastCard={lastCard}
-                  onSelectNode={(idx) => {
-                    setSelectedSector(null);
-                    setSelectedNodeIndex(idx);
-                  }}
+                  viewedCard={viewedCard}
+                  onCloseCard={() => setViewedCard(null)}
+                  onSelectNode={openNode}
                   onSelectSector={(sec) => {
                     setSelectedNodeIndex(null);
                     setSelectedSector(sec);
@@ -380,10 +389,9 @@ export const App: React.FC = () => {
             selectedNodeIndex={selectedNodeIndex}
             lastDice={lastDice}
             lastCard={lastCard}
-            onSelectNode={(idx) => {
-              setSelectedSector(null);
-              setSelectedNodeIndex(idx);
-            }}
+            viewedCard={viewedCard}
+            onCloseCard={() => setViewedCard(null)}
+            onSelectNode={openNode}
             onSelectSector={(sec) => {
               setSelectedNodeIndex(null);
               setSelectedSector(sec);

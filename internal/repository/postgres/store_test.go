@@ -76,6 +76,24 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 	if updated.Version < 3 {
 		t.Fatalf("expected version >= 3, got %d", updated.Version)
 	}
+	// Um lance reinicia o prazo do leilão, que precisa sobreviver a um reinício do servidor
+	for _, left := range []time.Duration{time.Minute, time.Hour} {
+		want := time.Now().UTC().Add(left).Truncate(time.Millisecond)
+		_, _, err = store.UpdateMatchAtomic(ctx, m.ID, func(st *engine.MatchState) (engine.TransitionResult, error) {
+			if st.ActiveAuction == nil {
+				asset := st.FindAssetByNode(8)
+				st.ActiveAuction = &engine.AuctionState{ID: uuid.NewString(), MatchID: st.ID, AssetID: &asset.ID, PassedPlayerIDs: []string{}, Status: "OPEN"}
+			}
+			st.ActiveAuction.ExpiresAt = want
+			return engine.TransitionResult{}, nil
+		})
+		if err != nil {
+			t.Fatalf("auction: %v", err)
+		}
+		if got, err := store.GetMatch(ctx, m.ID); err != nil || got.ActiveAuction == nil || !got.ActiveAuction.ExpiresAt.Equal(want) {
+			t.Fatalf("auction deadline not persisted: %+v err=%v", got.ActiveAuction, err)
+		}
+	}
 	if len(res.Events) == 0 || res.Events[0].SequenceID == 0 {
 		t.Fatalf("expected persisted BIGSERIAL sequence_id on match_events_log, got %+v", res.Events)
 	}

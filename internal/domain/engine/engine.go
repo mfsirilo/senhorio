@@ -998,7 +998,7 @@ func (e *Engine) handleDeclineAsset(m *MatchState, player *Player) ([]GameEvent,
 		HighestBid:      0,
 		HighestBidderID: nil,
 		PassedPlayerIDs: []string{},
-		ExpiresAt:       time.Now().UTC().Add(60 * time.Second),
+		ExpiresAt:       auctionDeadline(),
 		Status:          "OPEN",
 	}
 	m.TurnPhase = PhaseAuctionInProgress
@@ -1031,6 +1031,7 @@ func (e *Engine) handleAuctionCommand(m *MatchState, player *Player, cmd Command
 		bidderID := player.ID
 		auc.HighestBid = cmd.BidAmount
 		auc.HighestBidderID = &bidderID
+		auc.ExpiresAt = auctionDeadline()
 		// Remove from passed list if they previously had not locked out
 		auc.PassedPlayerIDs = slices.DeleteFunc(auc.PassedPlayerIDs, func(id string) bool { return id == player.ID })
 
@@ -1047,6 +1048,11 @@ func (e *Engine) handleAuctionCommand(m *MatchState, player *Player, cmd Command
 		}
 	}
 
+	return finishAuctionStep(m, bk, events)
+}
+
+// finishAuctionStep closes the auction if nobody is left to bid and runs the common end of a transition.
+func finishAuctionStep(m *MatchState, bk *ledger.Bookkeeper, events []GameEvent) (TransitionResult, error) {
 	closeEvs, err := settleAuctionIfDone(m, bk)
 	if err != nil {
 		return TransitionResult{}, err

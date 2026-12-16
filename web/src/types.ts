@@ -158,6 +158,7 @@ export interface AuctionState {
   highest_bid_dollars: number;
   highest_bidder_id: string | null;
   passed_player_ids: string[];
+  expires_in_ms: number; // tempo que resta para responder, contado quando o servidor enviou
   status: string;
 }
 

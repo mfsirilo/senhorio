@@ -70,6 +70,25 @@ export function tileTexture(node: BoardNodeSpec): THREE.CanvasTexture {
   return toTexture(el);
 }
 
+/** Faixa na cor do dono com o nome dele, usada em cima e na lateral da marca de propriedade. */
+export function ownerTexture(name: string, color: string): THREE.CanvasTexture {
+  const w = 388;
+  const h = 112;
+  const [el, ctx] = canvas(w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, w, h);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  ctx.fillStyle = 0.299 * r + 0.587 * g + 0.114 * b > 150 ? INK : '#FFFFFF';
+  ctx.font = '600 68px Outfit, sans-serif';
+  let text = name;
+  // Comprime um pouco antes de cortar
+  while (text.length > 1 && ctx.measureText(text).width > (w - 24) * 1.25) text = `${text.replace(/…$/, '').slice(0, -1).trimEnd()}…`;
+  ctx.fillText(text, w / 2, h / 2 + 4, w - 24);
+  const tex = toTexture(el);
+  tex.anisotropy = 8;
+  return tex;
+}
+
 export function sectorTexture(sector: LaborSectorSpec): THREE.CanvasTexture {
   const [el, ctx] = canvas(1380, 140);
   ctx.fillStyle = sector.purchasable ? '#F5DDB0' : '#A8E8DE';

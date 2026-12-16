@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BoardScene } from '../three/BoardScene';
 import { ActionCardDraw, BoardCatalog, DiceRoll, GameCommand, LaborSectorSpec, MatchState, Player } from '../types';
-import { pendingPurchase, PropertyCard } from './PropertyCard';
+import { pendingPurchase, PropertyCards, ViewedCard } from './PropertyCard';
 
 interface Board3DProps {
   catalog: BoardCatalog;
@@ -10,6 +10,8 @@ interface Board3DProps {
   selectedNodeIndex: number | null;
   lastDice: DiceRoll | null;
   lastCard: ActionCardDraw | null;
+  viewedCard: ViewedCard | null;
+  onCloseCard: () => void;
   onSelectNode: (index: number) => void;
   onSelectSector: (sector: LaborSectorSpec) => void;
   onSendCommand: (cmd: GameCommand) => void;
@@ -130,17 +132,16 @@ const Board3D: React.FC<Board3DProps> = (props) => {
         </div>
       </div>
 
-      {purchase && props.actingPlayer && (
-        <PropertyCard
-          key={`${match.current_turn}-${purchase.index}-${match.current_player_order}`}
-          catalog={catalog}
-          match={match}
-          node={purchase}
-          me={props.actingPlayer}
-          onSendCommand={props.onSendCommand}
-          onCover={(px) => sceneRef.current?.setCoveredRight(px)}
-        />
-      )}
+      <PropertyCards
+        catalog={catalog}
+        match={match}
+        me={props.actingPlayer}
+        purchase={purchase}
+        viewed={props.viewedCard}
+        onCloseViewed={props.onCloseCard}
+        onSendCommand={props.onSendCommand}
+        onCover={(px) => sceneRef.current?.setCoveredRight(px)}
+      />
 
       {shownCard && (
         <button

@@ -106,6 +106,7 @@ func (e *Engine) handleResign(m *MatchState, player *Player) (TransitionResult, 
 			auc.HighestBid = 0
 			auc.HighestBidderID = nil
 			auc.PassedPlayerIDs = []string{}
+			auc.ExpiresAt = auctionDeadline()
 		} else {
 			auc.PassedPlayerIDs = slices.DeleteFunc(auc.PassedPlayerIDs, func(id string) bool { return id == player.ID })
 		}

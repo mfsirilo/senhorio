@@ -82,6 +82,7 @@ const (
 	EvtAssetPurchased          EventType = "EVT_ASSET_PURCHASED"
 	EvtAuctionStarted          EventType = "EVT_AUCTION_STARTED"
 	EvtAuctionBidPlaced        EventType = "EVT_AUCTION_BID_PLACED"
+	EvtAuctionTimedOut         EventType = "EVT_AUCTION_TIMED_OUT"
 	EvtAuctionClosed           EventType = "EVT_AUCTION_CLOSED"
 	EvtRentSplitPaid           EventType = "EVT_RENT_SPLIT_PAID"
 	EvtImprovementChanged      EventType = "EVT_IMPROVEMENT_CHANGED"

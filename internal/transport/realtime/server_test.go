@@ -465,3 +465,36 @@ func TestVirtualPlayerPlaysOnTheServer(t *testing.T) {
 		}
 	}
 }
+
+func TestAuctionClosesWithoutAnswers(t *testing.T) {
+	store := memory.NewStore()
+	eng := engine.NewEngine(nil)
+	mgr := actor.NewManager(store, eng)
+	m := engine.NewMatch("Leilão", engine.ModeMonopolist, nil)
+	for _, name := range []string{"Ada", "Bob"} {
+		if _, _, err := m.AddPlayer(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := eng.StartMatch(m); err != nil {
+		t.Fatal(err)
+	}
+	m.TurnPhase, m.PendingAssetIndex = engine.PhaseAwaitingDecision, 8
+	if _, err := eng.Execute(m, engine.Command{Type: engine.CmdDeclineAsset, PlayerID: m.CurrentPlayer().ID}); err != nil {
+		t.Fatal(err)
+	}
+	m.ActiveAuction.ExpiresAt = time.Now().Add(100 * time.Millisecond)
+	if err := store.CreateMatch(t.Context(), m, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	updates := mgr.GetActor(m.ID).Subscribe()
+	select {
+	case env := <-updates:
+		if env.Match.ActiveAuction != nil || env.Match.TurnPhase != engine.PhaseManagement {
+			t.Fatalf("auction still open: %s", env.Match.TurnPhase)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not close the auction")
+	}
+}

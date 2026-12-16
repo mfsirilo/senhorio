@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BoardCatalog, BoardNodeSpec, DiceRoll, formatDollars, isOut, LaborSectorSpec, MatchState } from '../types';
-import { buildingMaterial, dieMaterials, sectorTexture, textSprite, tileTexture } from './textures';
+import { buildingMaterial, dieMaterials, ownerTexture, sectorTexture, textSprite, tileTexture } from './textures';
 
 const HALF = 5.2; // centro das casas até o centro do tabuleiro
 const TILE_TOP = 0.2;
@@ -251,6 +251,8 @@ export class BoardScene {
     for (const obj of this.clickable) {
       const sector = obj.userData.sector as LaborSectorSpec | undefined;
       if (sector) apply((obj as THREE.Mesh).material as THREE.MeshStandardMaterial, sectorTexture(sector));
+      const owner = obj.userData.owner as { name: string; color: string } | undefined;
+      if (owner) apply(((obj as THREE.Mesh).material as THREE.MeshStandardMaterial[])[2], ownerTexture(owner.name, owner.color));
     }
     this.invalidate();
   }
@@ -451,15 +453,27 @@ export class BoardScene {
 
   /** Dono, hipoteca e prédios de cada casa; só refaz o que mudou. */
   private syncAssets(match: MatchState, animate: boolean) {
-    const color = new Map(match.players.map((p) => [p.id, p.color]));
+    const players = new Map(match.players.map((p) => [p.id, { name: p.user_name, color: p.color }]));
     for (const a of match.assets) {
-      const owner = a.is_publicly_owned ? '#006A61' : (a.owner_player_id && color.get(a.owner_player_id)) || '';
-      const key = `${owner}|${a.improvements_count}|${a.is_mortgaged}`;
+      const owner = a.is_publicly_owned
+        ? { name: 'Pública', color: '#006A61' }
+        : a.owner_player_id
+        ? players.get(a.owner_player_id)
+        : undefined;
+      const key = `${owner?.name}|${owner?.color}|${a.improvements_count}|${a.is_mortgaged}`;
       const old = this.assets.get(a.board_index);
       if (old?.key === key) continue;
       if (old) {
         this.scene.remove(old.group);
-        old.group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+        this.clickable = this.clickable.filter((o) => o.parent !== old.group);
+        old.group.traverse((o) => {
+          if (!(o instanceof THREE.Mesh)) return;
+          o.geometry.dispose();
+          for (const m of new Set<THREE.MeshStandardMaterial>([o.material].flat())) {
+            m.map?.dispose();
+            m.dispose();
+          }
+        });
       }
       const group = new THREE.Group();
       const { x, z, rot } = tilePlacement(a.board_index);
@@ -468,12 +482,14 @@ export class BoardScene {
       const tile = this.tiles.get(a.board_index);
       if (tile) (tile.material as THREE.MeshStandardMaterial[])[2].color.set(a.is_mortgaged ? '#9A948E' : '#FFFFFF');
       if (owner) {
-        const flag = new THREE.Mesh(
-          new THREE.BoxGeometry(0.97, 0.14, 0.12),
-          new THREE.MeshStandardMaterial({ color: owner, roughness: 0.5 })
-        );
-        flag.position.set(0, -0.01, 0.76);
+        // Fica na beirada, sem passar da altura da casa, para não cobrir o nome da propriedade
+        const plain = new THREE.MeshStandardMaterial({ color: owner.color, roughness: 0.5 });
+        const named = new THREE.MeshStandardMaterial({ map: ownerTexture(owner.name, owner.color), roughness: 0.5 });
+        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.28, 0.28), [plain, plain, named, plain, named, plain]);
+        flag.position.set(0, -0.14, 0.84);
         flag.castShadow = true;
+        flag.userData = { node: tile?.userData.node, owner };
+        this.clickable.push(flag);
         group.add(flag);
       }
       const n = a.improvements_count;
@@ -620,8 +636,8 @@ export class BoardScene {
     const out = new THREE.Vector3(Math.sin(rot), 0, Math.cos(rot));
     const at = new THREE.Vector3(x, 0, z);
     return {
-      pos: at.clone().addScaledVector(out, 3.6).setY(3.1),
-      target: at.clone().addScaledVector(out, -1).setY(0.4),
+      pos: at.clone().addScaledVector(out, 3.8).setY(3.15),
+      target: at.clone().addScaledVector(out, -0.7).setY(0.4),
     };
   }
 

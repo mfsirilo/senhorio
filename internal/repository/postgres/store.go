@@ -685,6 +685,7 @@ func saveMatchTx(
 				highest_bid = EXCLUDED.highest_bid,
 				highest_bidder_id = EXCLUDED.highest_bidder_id,
 				passed_player_ids = EXCLUDED.passed_player_ids,
+				expires_at = EXCLUDED.expires_at,
 				status = EXCLUDED.status
 		`,
 			m.ActiveAuction.ID, m.ID, m.ActiveAuction.AssetID, nullIfEmpty(m.ActiveAuction.SectorRef),

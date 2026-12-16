@@ -11,7 +11,7 @@ import {
 } from '../types';
 import { CenterCore } from './CenterCore';
 import { PawnPiece } from './PawnPiece';
-import { pendingPurchase, PropertyCard } from './PropertyCard';
+import { pendingPurchase, PropertyCards, ViewedCard } from './PropertyCard';
 
 interface Board1906Props {
   catalog: BoardCatalog;
@@ -20,6 +20,8 @@ interface Board1906Props {
   selectedNodeIndex: number | null;
   lastDice: { die1: number; die2: number; sum: number; playerName: string } | null;
   lastCard: { id: string; text: string; playerName: string } | null;
+  viewedCard: ViewedCard | null;
+  onCloseCard: () => void;
   onSelectNode: (index: number) => void;
   onSelectSector: (sector: LaborSectorSpec) => void;
   onSendCommand: (cmd: GameCommand) => void;
@@ -43,6 +45,8 @@ export const Board1906: React.FC<Board1906Props> = ({
   selectedNodeIndex,
   lastDice,
   lastCard,
+  viewedCard,
+  onCloseCard,
   onSelectNode,
   onSelectSector,
   onSendCommand,
@@ -436,16 +440,15 @@ export const Board1906: React.FC<Board1906Props> = ({
           onSendCommand={onSendCommand}
         />
       </div>
-      {purchase && actingPlayer && (
-        <PropertyCard
-          key={`${match.current_turn}-${purchase.index}-${match.current_player_order}`}
-          catalog={catalog}
-          match={match}
-          node={purchase}
-          me={actingPlayer}
-          onSendCommand={onSendCommand}
-        />
-      )}
+      <PropertyCards
+        catalog={catalog}
+        match={match}
+        me={actingPlayer}
+        purchase={purchase}
+        viewed={viewedCard}
+        onCloseViewed={onCloseCard}
+        onSendCommand={onSendCommand}
+      />
     </section>
   );
 };

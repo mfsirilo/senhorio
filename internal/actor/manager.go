@@ -63,15 +63,24 @@ func newMatchActor(matchID string, repo repository.MatchRepository, eng *engine.
 
 const maxBotFailures = 5
 
+// auctionGrace lets a bid sent in the last instant arrive before the auction closes.
+const auctionGrace = 500 * time.Millisecond
+
 var errNoBotTurn = errors.New("nenhum jogador virtual para agir")
 
 func (a *MatchActor) loop() {
 	// botWake fires when a virtual player must act; nil while the match waits for a person
 	var botWake <-chan time.Time
 	botFailures := 0
+	// auctionWake fires when the time to answer the open auction is over
+	var auctionWake <-chan time.Time
 	schedule := func(state *engine.MatchState, res engine.TransitionResult) {
 		botWake = nil
 		botFailures = 0
+		auctionWake = nil
+		if deadline, open := engine.OpenAuctionDeadline(state); open {
+			auctionWake = time.After(time.Until(deadline) + auctionGrace)
+		}
 		if engine.BotToAct(state) != nil {
 			botWake = time.After(a.botDelay(res))
 		}
@@ -103,6 +112,20 @@ func (a *MatchActor) loop() {
 			log.Printf("partida %s: jogador virtual falhou (%d/%d): %v", a.matchID, botFailures, maxBotFailures, err)
 			if botFailures < maxBotFailures {
 				botWake = time.After(time.Duration(botFailures) * 2 * time.Second)
+			}
+		case <-auctionWake:
+			auctionWake = nil
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			state, res, err := a.repo.UpdateMatchAtomic(ctx, a.matchID, func(m *engine.MatchState) (engine.TransitionResult, error) {
+				return a.eng.ExpireAuction(m, time.Now())
+			})
+			cancel()
+			if err == nil {
+				schedule(state, res)
+				a.Broadcast(BroadcastEnvelope{Kind: "STATE_UPDATE", Match: state, Events: res.Events, Transactions: res.Transactions})
+			} else if !errors.Is(err, engine.ErrAuctionNotExpired) {
+				log.Printf("partida %s: falha ao encerrar o leilão: %v", a.matchID, err)
+				auctionWake = time.After(5 * time.Second)
 			}
 		case req := <-a.inbox:
 			ctx, cancel := context.WithTimeout(req.ctx, 10*time.Second)
