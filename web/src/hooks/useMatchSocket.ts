@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiPost, getToken } from '../session';
-import { GameCommand, GameEvent, MatchState } from '../types';
+import { ActionCardDraw, DiceRoll, GameCommand, GameEvent, MatchState } from '../types';
 
 interface WsEnvelope {
   kind: 'INITIAL_SNAPSHOT' | 'STATE_UPDATE' | 'COMMAND_ERROR' | 'PONG';
@@ -15,8 +15,8 @@ export function useMatchSocket(matchId: string | null) {
   const [events, setEvents] = useState<GameEvent[]>([]);
   const [connected, setConnected] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
-  const [lastDice, setLastDice] = useState<{ die1: number; die2: number; sum: number; playerName: string } | null>(null);
-  const [lastCard, setLastCard] = useState<{ id: string; text: string; playerName: string } | null>(null);
+  const [lastDice, setLastDice] = useState<DiceRoll | null>(null);
+  const [lastCard, setLastCard] = useState<ActionCardDraw | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -35,7 +35,9 @@ export function useMatchSocket(matchId: string | null) {
           die1: Number(ev.payload.die1),
           die2: Number(ev.payload.die2),
           sum: Number(ev.payload.sum),
+          playerId: String(ev.payload.player_id || ''),
           playerName: String(ev.payload.player_name || ''),
+          toPosition: ev.payload.to_position ? Number(ev.payload.to_position) : undefined,
         });
       }
       if (ev.type === 'EVT_CARD_DRAWN' && ev.payload?.card_text) {

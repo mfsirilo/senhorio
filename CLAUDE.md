@@ -64,6 +64,8 @@ Cliente (WebSocket `/ws/matches/{id}`, com fallback `POST /api/matches/{id}/comm
 
 - Sem roteador nem biblioteca de estado: `App.tsx` escolhe a tela (login, salão, sincronização, mesa) a partir da sessão e de `?match=<id>` na URL.
 - `useMatchSocket` concentra o tempo real: reconexão, polling enquanto desconectado e fallback HTTP. O cliente não calcula regras; só exibe o estado recebido.
+- A mesa tem dois tabuleiros intercambiáveis: `Board1906` (2D) e `Board3D` (Three.js, carregado sob demanda; padrão). A cena 3D fica fora do React, em `three/BoardScene.ts`: recebe o estado em `update()`, enfileira as animações e só desenha quando algo muda. Se há um lançamento mais novo na fila, ela pula a animação em vez de atrasar.
+- Em celular, o 3D exige a tela deitada (regras `.match-3d` em `theme.css`).
 - `types.ts` espelha à mão os structs Go: altere os dois lados juntos.
 - Cores, fontes e espaçamentos são tokens em `tailwind.config.js` e `styles/theme.css`.
 

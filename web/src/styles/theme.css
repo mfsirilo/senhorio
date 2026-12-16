@@ -62,3 +62,55 @@
 .pawn-turn {
   animation: pawnFloat 1.4s ease-in-out infinite;
 }
+
+/* Mesa em 3D */
+.board-3d {
+  height: min(78vh, 900px);
+  min-height: 320px;
+}
+
+.rotate-hint {
+  display: none;
+}
+
+/* Celular em pé: o 3D exige a tela deitada */
+@media (orientation: portrait) and (max-width: 640px) {
+  .match-3d > * {
+    display: none;
+  }
+
+  .match-3d > .rotate-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 60vh;
+    text-align: center;
+  }
+}
+
+/* Celular deitado: tabuleiro fixo ocupando a altura toda e painel rolando ao lado */
+@media (orientation: landscape) and (max-height: 520px) {
+  header:has(~ .match-3d) {
+    position: static;
+    padding: 4px 8px;
+  }
+
+  header:has(~ .match-3d) p {
+    display: none;
+  }
+
+  .match-3d {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    padding: 4px;
+    gap: 6px;
+  }
+
+  .match-3d .board-3d {
+    position: sticky;
+    top: 4px;
+    height: calc(100dvh - 56px);
+    min-height: 0;
+  }
+}

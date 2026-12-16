@@ -106,6 +106,12 @@ Cartão elevado centralizado exibido durante a carga inicial da partida:
   * Casa do jogador da vez recebe fundo `bg-light-surface-variant` e anel `ring-2 ring-light-primary`.
   * Peão 3D com inicial em fonte `Outfit`, borda branca e animação `pawn-turn` no turno ativo.
 
+### 7.1.1. Tabuleiro 3D (`Board3D.tsx`, `three/BoardScene.ts`)
+* Modo padrão da mesa; o botão `Tabuleiro 2D` / `Tabuleiro 3D` do cabeçalho alterna e a escolha fica salva no navegador. Sem WebGL, cai no 2D.
+* Dados rolam na praça central, a câmera segue o peão casa a casa e volta à vista geral. `Câmera livre` desliga o acompanhamento e `Ver tudo` reposiciona.
+* Benfeitorias viram prédios (níveis 1 a 4) e uma torre (nível 5). A borda da casa mostra a cor do dono, hipotecas ficam em cinza e a pilha de moedas representa o Cofre Público.
+* Celular em pé exibe `Deite o celular para jogar em 3D`, com opção de usar o 2D. Deitado, o tabuleiro fica fixo e o painel rola ao lado.
+
 ### 7.2. Miolo Central 9×9 (`CenterCore.tsx`)
 * **4 Setores Produtivos Clicáveis:**
   * Inferior (`1–9`): **Economia Colaborativa (Livre)** — Salário `$40` • Taxa `$0`.

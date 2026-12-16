@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ActionPanel } from './components/ActionPanel';
 import { AuthView } from './components/AuthView';
 import { Board1906 } from './components/Board1906';
@@ -7,6 +7,10 @@ import { SyncView } from './components/SyncView';
 import { useMatchSocket } from './hooks/useMatchSocket';
 import { apiPost, clearSession, getToken, loadSessionUser, resolveActingPlayer, saveSession } from './session';
 import { BoardCatalog, LaborSectorSpec, UserAccount } from './types';
+
+// Three.js só é baixado por quem abre a mesa em 3D
+const Board3D = lazy(() => import('./components/Board3D'));
+const BOARD_MODE_KEY = 'senhorio_board_mode';
 
 export const App: React.FC = () => {
   const [catalog, setCatalog] = useState<BoardCatalog | null>(null);
@@ -28,6 +32,13 @@ export const App: React.FC = () => {
 
   const [selectedNodeIndex, setSelectedNodeIndex] = useState<number | null>(14);
   const [selectedSector, setSelectedSector] = useState<LaborSectorSpec | null>(null);
+  const [boardMode, setBoardModeState] = useState<'2d' | '3d'>(() =>
+    localStorage.getItem(BOARD_MODE_KEY) === '2d' ? '2d' : '3d'
+  );
+  const setBoardMode = (mode: '2d' | '3d') => {
+    localStorage.setItem(BOARD_MODE_KEY, mode);
+    setBoardModeState(mode);
+  };
   const [copiedLink, setCopiedLink] = useState(false);
 
   const { match, setMatch, events, connected, lastError, setLastError, lastDice, lastCard, sendCommand } =
@@ -197,6 +208,16 @@ export const App: React.FC = () => {
 
             {currentUser && activeMatchId && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setBoardMode(boardMode === '3d' ? '2d' : '3d')}
+                  className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-surface-container-lowest text-light-on-surface border-[1.5px] border-light-on-surface rounded hover:bg-light-surface-container font-label text-label-md"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    {boardMode === '3d' ? 'grid_on' : 'view_in_ar'}
+                  </span>
+                  <span>{boardMode === '3d' ? 'Tabuleiro 2D' : 'Tabuleiro 3D'}</span>
+                </button>
                 {match && (
                   <button
                     type="button"
@@ -248,7 +269,46 @@ export const App: React.FC = () => {
         />
       ) : (
         /* Tela 3 — Mesa de Jogo Principal (Tabuleiro 11x11 + Central de Comando) */
-        <main className="flex-1 w-full max-w-[1600px] mx-auto p-gutter-lg grid grid-cols-1 xl:grid-cols-[minmax(680px,1fr)_400px] gap-gutter-lg items-start">
+        <main
+          className={`${
+            boardMode === '3d' ? 'match-3d' : ''
+          } flex-1 w-full max-w-[1600px] mx-auto p-gutter-lg grid grid-cols-1 xl:grid-cols-[minmax(680px,1fr)_400px] gap-gutter-lg items-start`}
+        >
+          {boardMode === '3d' ? (
+            <>
+              <div className="rotate-hint">
+                <span className="material-symbols-outlined text-[56px] text-light-primary" aria-hidden="true">
+                  screen_rotation
+                </span>
+                <p className="font-headline text-title-lg">Deite o celular para jogar em 3D</p>
+                <button
+                  type="button"
+                  onClick={() => setBoardMode('2d')}
+                  className="px-gutter-md py-gutter-sm border-[1.5px] border-light-on-surface rounded font-label text-label-lg bg-light-surface-container-lowest"
+                >
+                  Usar o tabuleiro 2D
+                </button>
+              </div>
+              <Suspense fallback={<div className="board-3d" role="status">Carregando o tabuleiro 3D...</div>}>
+                <Board3D
+                  catalog={catalog}
+                  match={match}
+                  selectedNodeIndex={selectedNodeIndex}
+                  lastDice={lastDice}
+                  lastCard={lastCard}
+                  onSelectNode={(idx) => {
+                    setSelectedSector(null);
+                    setSelectedNodeIndex(idx);
+                  }}
+                  onSelectSector={(sec) => {
+                    setSelectedNodeIndex(null);
+                    setSelectedSector(sec);
+                  }}
+                  onUnsupported={() => setBoardModeState('2d')}
+                />
+              </Suspense>
+            </>
+          ) : (
           <Board1906
             catalog={catalog}
             match={match}
@@ -266,6 +326,7 @@ export const App: React.FC = () => {
             }}
             onSendCommand={sendCommand}
           />
+          )}
 
           <ActionPanel
             catalog={catalog}

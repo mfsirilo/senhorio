@@ -213,6 +213,21 @@ export interface MatchSummary {
   created_at: string;
 }
 
+export interface DiceRoll {
+  die1: number;
+  die2: number;
+  sum: number;
+  playerId: string;
+  playerName: string;
+  toPosition?: number; // ausente quando o peão não anda (ex.: Bloqueio)
+}
+
+export interface ActionCardDraw {
+  id: string;
+  text: string;
+  playerName: string;
+}
+
 export interface GameCommand {
   type: string;
   player_id: string;
