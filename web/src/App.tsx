@@ -3,6 +3,7 @@ import { ActionPanel } from './components/ActionPanel';
 import { AuthView } from './components/AuthView';
 import { Board1906 } from './components/Board1906';
 import { AuctionDialog } from './components/AuctionDialog';
+import { CollectiveVictory } from './components/CollectiveVictory';
 import { HelpDialog } from './components/HelpDialog';
 import { LobbyView } from './components/LobbyView';
 import { ResultDialog } from './components/ResultDialog';
@@ -182,15 +183,21 @@ export const App: React.FC = () => {
 
   // O resultado abre sozinho no fim; em jogo, espera um pouco para a última jogada aparecer
   const [resultOpen, setResultOpen] = useState(false);
+  const [celebrating, setCelebrating] = useState(false);
+  const collectiveWin = Boolean(match?.winner_summary?.startsWith('Vitória Coletiva'));
   const playedLive = useRef(false);
   const shownMatchId = activeMatchId ? match?.id : undefined;
   const status = match?.status;
   useEffect(() => {
     setResultOpen(false);
+    setCelebrating(false);
     if (!shownMatchId) playedLive.current = false;
     else if (status === 'IN_PROGRESS') playedLive.current = true;
     else if (status === 'FINISHED') {
-      const timer = window.setTimeout(() => setResultOpen(true), playedLive.current ? 2500 : 0);
+      const timer = window.setTimeout(
+        () => (collectiveWin ? setCelebrating(true) : setResultOpen(true)),
+        playedLive.current ? 2500 : 0
+      );
       playedLive.current = false;
       return () => window.clearTimeout(timer);
     }
@@ -454,6 +461,15 @@ export const App: React.FC = () => {
           auction={match.active_auction}
           currentUserId={currentUser.id}
           onSendCommand={sendCommand}
+        />
+      )}
+
+      {celebrating && (
+        <CollectiveVictory
+          onDone={() => {
+            setCelebrating(false);
+            setResultOpen(true);
+          }}
         />
       )}
 

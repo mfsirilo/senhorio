@@ -98,6 +98,134 @@
   }
 }
 
+/* Vitória coletiva: entra, cruza no centro e some encolhendo (3 s no total) */
+.victory {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: rgb(150 12 12 / 88%);
+  animation: victory-backdrop 3s both;
+}
+
+.victory-emblem {
+  position: relative;
+  width: min(52vmin, 360px);
+  aspect-ratio: 1;
+  animation: victory-leave 0.45s 2.5s ease-in both;
+}
+
+.victory-emblem svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: #ffd23f;
+  stroke: #1c1b1a;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.victory-sickle {
+  animation: victory-from-left 0.9s cubic-bezier(0.5, 0, 0.8, 0.6) both;
+}
+
+.victory-hammer {
+  animation: victory-from-right 0.9s cubic-bezier(0.5, 0, 0.8, 0.6) both;
+}
+
+.victory-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(#fff3c4, rgb(255 210 63 / 0%) 70%);
+  opacity: 0;
+  animation: victory-flash 0.7s 0.85s ease-out;
+}
+
+.victory-text {
+  position: absolute;
+  top: calc(50% + min(26vmin, 180px) + 1rem);
+  font-family: Outfit, sans-serif;
+  font-size: clamp(1.75rem, 7vmin, 3.25rem);
+  font-weight: 700;
+  color: #ffd23f;
+  animation:
+    victory-text 0.35s 1s ease-out both,
+    victory-leave-text 0.3s 2.5s ease-in forwards;
+}
+
+@keyframes victory-backdrop {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  8%,
+  90% {
+    opacity: 1;
+  }
+}
+
+@keyframes victory-from-left {
+  from {
+    transform: translateX(-100vw) rotate(-200deg);
+  }
+}
+
+@keyframes victory-from-right {
+  from {
+    transform: translateX(100vw) rotate(200deg);
+  }
+}
+
+@keyframes victory-flash {
+  0% {
+    transform: scale(0.2);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@keyframes victory-text {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+}
+
+@keyframes victory-leave {
+  to {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+
+@keyframes victory-leave-text {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .victory-sickle,
+  .victory-hammer,
+  .victory-emblem,
+  .victory-text {
+    animation: none;
+  }
+
+  .victory-flash {
+    display: none;
+  }
+}
+
 /* Carta da propriedade: em tabuleiro baixo e largo (celular deitado) vira duas colunas */
 .property-card {
   width: min(100%, 380px);
