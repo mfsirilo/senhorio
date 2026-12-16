@@ -79,6 +79,25 @@
   background: rgb(28 27 26 / 55%);
 }
 
+/* O leilão tem prazo: entra com movimento para chamar a atenção */
+.auction-dialog {
+  border-width: 3px;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auction-dialog[open] {
+    animation: auction-in 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  }
+}
+
+@keyframes auction-in {
+  from {
+    transform: translateY(40px) scale(0.9);
+    opacity: 0;
+  }
+}
+
 /* Carta da propriedade: em tabuleiro baixo e largo (celular deitado) vira duas colunas */
 .property-card {
   width: min(100%, 380px);

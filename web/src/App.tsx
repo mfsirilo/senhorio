@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ActionPanel } from './components/ActionPanel';
 import { AuthView } from './components/AuthView';
 import { Board1906 } from './components/Board1906';
+import { AuctionDialog } from './components/AuctionDialog';
 import { HelpDialog } from './components/HelpDialog';
 import { LobbyView } from './components/LobbyView';
 import { SyncView } from './components/SyncView';
@@ -425,6 +426,17 @@ export const App: React.FC = () => {
             currentUserHandle={currentUser.handle}
           />
         </main>
+      )}
+
+      {activeMatchId && catalog && currentUser && match?.turn_phase === 'AUCTION_IN_PROGRESS' && match.active_auction && (
+        <AuctionDialog
+          key={match.active_auction.id}
+          catalog={catalog}
+          match={match}
+          auction={match.active_auction}
+          currentUserId={currentUser.id}
+          onSendCommand={sendCommand}
+        />
       )}
 
       {helpOpen && catalog && (
