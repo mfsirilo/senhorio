@@ -35,7 +35,7 @@ export function whatNow(
   if (match.status === 'FINISHED') {
     return {
       title: 'A partida terminou',
-      steps: [match.winner_summary || 'Veja o resultado no painel.', 'Use "Voltar ao Salão" para começar outra.'],
+      steps: [match.winner_summary || 'Veja o resultado no painel.', 'Toque em "Ver o patrimônio de cada jogador" para conferir o resultado.', 'Use "Voltar ao Salão" para começar outra.'],
     };
   }
   if (match.status === 'WAITING') {

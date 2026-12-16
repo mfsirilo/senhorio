@@ -1,10 +1,11 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ActionPanel } from './components/ActionPanel';
 import { AuthView } from './components/AuthView';
 import { Board1906 } from './components/Board1906';
 import { AuctionDialog } from './components/AuctionDialog';
 import { HelpDialog } from './components/HelpDialog';
 import { LobbyView } from './components/LobbyView';
+import { ResultDialog } from './components/ResultDialog';
 import { SyncView } from './components/SyncView';
 import { canFullscreen, enterLandscapeFullscreen, isInstalled, leaveFullscreen } from './fullscreen';
 import { useMatchSocket } from './hooks/useMatchSocket';
@@ -178,6 +179,22 @@ export const App: React.FC = () => {
     setViewedCard((v) => ({ index: idx, click: (v?.click ?? 0) + 1 }));
   };
   useEffect(() => setViewedCard(null), [activeMatchId]);
+
+  // O resultado abre sozinho no fim; em jogo, espera um pouco para a última jogada aparecer
+  const [resultOpen, setResultOpen] = useState(false);
+  const playedLive = useRef(false);
+  const shownMatchId = activeMatchId ? match?.id : undefined;
+  const status = match?.status;
+  useEffect(() => {
+    setResultOpen(false);
+    if (!shownMatchId) playedLive.current = false;
+    else if (status === 'IN_PROGRESS') playedLive.current = true;
+    else if (status === 'FINISHED') {
+      const timer = window.setTimeout(() => setResultOpen(true), playedLive.current ? 2500 : 0);
+      playedLive.current = false;
+      return () => window.clearTimeout(timer);
+    }
+  }, [shownMatchId, status]);
 
   const isAuthScreen = !currentUser;
 
@@ -421,6 +438,7 @@ export const App: React.FC = () => {
             onStartMatch={handleStartMatch}
             onJoinPlayer={handleJoinPlayer}
             onLeaveRoom={handleLeaveRoom}
+            onShowResult={() => setResultOpen(true)}
             onAddBot={() => postRoom('bots')}
             onRemoveBot={(id) => postRoom(`bots/${id}/remove`)}
             currentUserHandle={currentUser.handle}
@@ -436,6 +454,16 @@ export const App: React.FC = () => {
           auction={match.active_auction}
           currentUserId={currentUser.id}
           onSendCommand={sendCommand}
+        />
+      )}
+
+      {resultOpen && catalog && currentUser && shownMatchId && match && (
+        <ResultDialog
+          catalog={catalog}
+          match={match}
+          currentUserId={currentUser.id}
+          onClose={() => setResultOpen(false)}
+          onLeave={() => selectMatch(null)}
         />
       )}
 

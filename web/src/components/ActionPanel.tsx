@@ -32,6 +32,7 @@ interface ActionPanelProps {
   onJoinPlayer: (name: string) => void;
   onLeaveRoom: () => void;
   onAddBot: () => void;
+  onShowResult: () => void;
   onRemoveBot: (playerId: string) => void;
   currentUserHandle: string;
 }
@@ -158,6 +159,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
   onJoinPlayer,
   onLeaveRoom,
   onAddBot,
+  onShowResult,
   onRemoveBot,
   currentUserHandle,
 }) => {
@@ -289,6 +291,13 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
           <div className="p-gutter-md bg-light-secondary-container/60 text-light-on-secondary-container border-[1.5px] border-light-secondary rounded font-label text-label-lg">
             {match.winner_summary?.startsWith('Vitória') ? '🏆 ' : ''}
             {match.winner_summary || 'Partida Finalizada!'}
+            <button
+              type="button"
+              onClick={onShowResult}
+              className="mt-2 w-full px-gutter-md py-gutter-sm bg-light-secondary text-light-on-secondary border-[1.5px] border-light-on-surface rounded font-label text-label-lg"
+            >
+              Ver o patrimônio de cada jogador
+            </button>
           </div>
         )}
 
