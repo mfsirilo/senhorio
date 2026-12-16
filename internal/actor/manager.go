@@ -40,6 +40,7 @@ type MatchActor struct {
 	repo     repository.MatchRepository
 	eng      *engine.Engine
 	botDelay func(engine.TransitionResult) time.Duration
+	idleTime time.Duration
 	inbox    chan actorRequest
 	stopCh   chan struct{}
 
@@ -47,12 +48,13 @@ type MatchActor struct {
 	subscribers map[chan BroadcastEnvelope]struct{}
 }
 
-func newMatchActor(matchID string, repo repository.MatchRepository, eng *engine.Engine, botDelay func(engine.TransitionResult) time.Duration) *MatchActor {
+func newMatchActor(matchID string, repo repository.MatchRepository, eng *engine.Engine, botDelay func(engine.TransitionResult) time.Duration, idleTime time.Duration) *MatchActor {
 	a := &MatchActor{
 		matchID:     matchID,
 		repo:        repo,
 		eng:         eng,
 		botDelay:    botDelay,
+		idleTime:    idleTime,
 		inbox:       make(chan actorRequest, 64),
 		stopCh:      make(chan struct{}),
 		subscribers: make(map[chan BroadcastEnvelope]struct{}),
@@ -74,16 +76,35 @@ func (a *MatchActor) loop() {
 	botFailures := 0
 	// auctionWake fires when the time to answer the open auction is over
 	var auctionWake <-chan time.Time
+	// idleWake fires when a person did not end a turn with nothing left to do
+	var idleWake <-chan time.Time
 	schedule := func(state *engine.MatchState, res engine.TransitionResult) {
 		botWake = nil
 		botFailures = 0
 		auctionWake = nil
+		idleWake = nil
+		if engine.WaitsForIdlePerson(state) {
+			idleWake = time.After(a.idleTime)
+		}
 		if deadline, open := engine.OpenAuctionDeadline(state); open {
 			auctionWake = time.After(time.Until(deadline) + auctionGrace)
 		}
 		if engine.BotToAct(state) != nil {
 			botWake = time.After(a.botDelay(res))
 		}
+	}
+
+	// timeout applies what the server does when people take too long
+	timeout := func(fn func(*engine.MatchState) (engine.TransitionResult, error)) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		state, res, err := a.repo.UpdateMatchAtomic(ctx, a.matchID, fn)
+		if err != nil {
+			return err
+		}
+		schedule(state, res)
+		a.Broadcast(BroadcastEnvelope{Kind: "STATE_UPDATE", Match: state, Events: res.Events, Transactions: res.Transactions})
+		return nil
 	}
 
 	// The server may have restarted in the middle of a bot's turn
@@ -115,17 +136,16 @@ func (a *MatchActor) loop() {
 			}
 		case <-auctionWake:
 			auctionWake = nil
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			state, res, err := a.repo.UpdateMatchAtomic(ctx, a.matchID, func(m *engine.MatchState) (engine.TransitionResult, error) {
-				return a.eng.ExpireAuction(m, time.Now())
-			})
-			cancel()
-			if err == nil {
-				schedule(state, res)
-				a.Broadcast(BroadcastEnvelope{Kind: "STATE_UPDATE", Match: state, Events: res.Events, Transactions: res.Transactions})
-			} else if !errors.Is(err, engine.ErrAuctionNotExpired) {
+			err := timeout(func(m *engine.MatchState) (engine.TransitionResult, error) { return a.eng.ExpireAuction(m, time.Now()) })
+			if err != nil && !errors.Is(err, engine.ErrAuctionNotExpired) {
 				log.Printf("partida %s: falha ao encerrar o leilão: %v", a.matchID, err)
 				auctionWake = time.After(5 * time.Second)
+			}
+		case <-idleWake:
+			idleWake = nil
+			if err := timeout(a.eng.EndIdleTurn); err != nil && !errors.Is(err, engine.ErrTurnNotIdle) {
+				log.Printf("partida %s: falha ao encerrar o turno parado: %v", a.matchID, err)
+				idleWake = time.After(5 * time.Second)
 			}
 		case req := <-a.inbox:
 			ctx, cancel := context.WithTimeout(req.ctx, 10*time.Second)
@@ -233,6 +253,8 @@ type Manager struct {
 
 	// BotDelay is the pause before each action of a virtual player. Change it only before the first match is used.
 	BotDelay func(last engine.TransitionResult) time.Duration
+	// IdleTurnTime is the limit for a person to end a turn with nothing left to do. Same restriction as BotDelay.
+	IdleTurnTime time.Duration
 }
 
 func NewManager(repo repository.MatchRepository, eng *engine.Engine) *Manager {
@@ -241,7 +263,8 @@ func NewManager(repo repository.MatchRepository, eng *engine.Engine) *Manager {
 		eng:    eng,
 		actors: make(map[string]*MatchActor),
 
-		BotDelay: defaultBotDelay,
+		BotDelay:     defaultBotDelay,
+		IdleTurnTime: engine.IdleTurnTime,
 	}
 }
 
@@ -250,7 +273,7 @@ func (m *Manager) GetActor(matchID string) *MatchActor {
 	defer m.mu.Unlock()
 	act, ok := m.actors[matchID]
 	if !ok {
-		act = newMatchActor(matchID, m.repo, m.eng, m.BotDelay)
+		act = newMatchActor(matchID, m.repo, m.eng, m.BotDelay, m.IdleTurnTime)
 		m.actors[matchID] = act
 	}
 	return act

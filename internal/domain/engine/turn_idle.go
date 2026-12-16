@@ -1,6 +1,31 @@
 package engine
 
-import "github.com/marcos/ojogodosenhorio/internal/domain/board"
+import (
+	"errors"
+	"time"
+
+	"github.com/marcos/ojogodosenhorio/internal/domain/board"
+)
+
+// IdleTurnTime is how long a turn with nothing left to do may stay open. The screen normally ends it sooner;
+// this limit covers a player who asked to wait, left the page in the background or lost the connection.
+const IdleTurnTime = 20 * time.Second
+
+// ErrTurnNotIdle means the turn is not waiting only to be ended.
+var ErrTurnNotIdle = errors.New("o turno ainda tem ações possíveis")
+
+// WaitsForIdlePerson tells whether the match is stopped only because a person has not ended the turn.
+func WaitsForIdlePerson(m *MatchState) bool {
+	return turnIsIdle(m) && !m.CurrentPlayer().IsBot
+}
+
+// EndIdleTurn ends the turn of a person who has nothing left to do.
+func (e *Engine) EndIdleTurn(m *MatchState) (TransitionResult, error) {
+	if !WaitsForIdlePerson(m) {
+		return TransitionResult{}, ErrTurnNotIdle
+	}
+	return e.Execute(m, Command{Type: CmdEndTurn, PlayerID: m.CurrentPlayer().ID})
+}
 
 // turnIsIdle reports whether ending the turn is all that is left to the current player. Mortgaging and selling
 // improvements do not count: they are almost always possible and only matter to someone who needs the money.

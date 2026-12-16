@@ -131,7 +131,7 @@ Cartão elevado centralizado exibido durante a carga inicial da partida:
    * **Carta da propriedade:** clicar em qualquer propriedade do tabuleiro (2D ou 3D) abre a carta dela com o proprietário, o nível, a hipoteca e o aluguel atual, em qualquer turno e também para quem só assiste. Ao parar em algo à venda, quem decide vê uma carta com aluguéis, vantagens, desvantagens e os botões `Comprar` e `Abrir leilão`. Os textos ficam em `web/src/property.ts` e seguem as regras de cada modo: ao mudar aluguel ou tarifa no motor, atualize-os.
    * **Marca do dono (3D):** barra na cor do dono, na beirada da casa, com o nome dele em cima e na lateral.
    * **Jogador virtual:** `+ Jogador Virtual` na fila e na sala de espera; o ✕ ao lado do nome remove antes do início.
-   * **Encerramento automático:** quando o servidor informa `turn_idle`, uma contagem de 5 s encerra o turno. `Esperar` cancela, e uma janela aberta pausa.
+   * **Encerramento automático:** quando o servidor informa `turn_idle`, uma contagem de 5 s encerra o turno. `Esperar` ou uma janela aberta adiam até 20 s (`IdleTurnTime`), quando o servidor encerra o turno mesmo com o jogador desconectado.
    * **Celular em pé (3D):** `Girar e usar tela cheia` maximiza e trava a tela deitada. No iPhone, que não permite isso a páginas, aparece a orientação de adicionar à Tela de Início.
    * **Ajuda:** o botão `Ajuda` do cabeçalho abre uma janela com o que fazer naquele momento da partida e as perguntas comuns sobre as regras do modo em jogo, com busca. Os textos ficam em `web/src/help.ts`: ao mudar uma regra no motor, atualize-os.
 4. **Participantes:** Lista clicável (foca a casa do peão no tabuleiro) com posição `[XX]`, local atual, status, caixa e patrimônio líquido.

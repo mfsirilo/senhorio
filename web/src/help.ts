@@ -223,7 +223,7 @@ export function helpTopics(catalog: BoardCatalog, mode: GameMode | null): HelpTo
       section: 'O básico',
       question: 'Por que meu turno encerrou sozinho?',
       answer: [
-        'Quando não há mais nada a fazer, o turno encerra em alguns segundos. Para vender ou hipotecar algo antes, toque em "Esperar".',
+        'Quando não há mais nada a fazer, o turno encerra em alguns segundos. Para vender ou hipotecar algo antes, toque em "Esperar": você ganha até 20 segundos no total.',
       ],
     },
     {

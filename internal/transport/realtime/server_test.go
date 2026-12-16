@@ -498,3 +498,40 @@ func TestAuctionClosesWithoutAnswers(t *testing.T) {
 		t.Fatal("the server did not close the auction")
 	}
 }
+
+func TestIdleTurnEndsWithoutThePlayer(t *testing.T) {
+	store := memory.NewStore()
+	eng := engine.NewEngine(nil)
+	mgr := actor.NewManager(store, eng)
+	mgr.IdleTurnTime = 50 * time.Millisecond
+	m := engine.NewMatch("Parado", engine.ModeMonopolist, nil)
+	for _, name := range []string{"Ada", "Bob"} {
+		if _, _, err := m.AddPlayer(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := eng.StartMatch(m); err != nil {
+		t.Fatal(err)
+	}
+	m.TurnPhase, m.WorkedThisTurn = engine.PhaseManagement, true
+	m.CurrentPlayer().Balance = 0
+	if err := store.CreateMatch(t.Context(), m, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	updates := mgr.GetActor(m.ID).Subscribe()
+	select {
+	case env := <-updates:
+		if env.Match.CurrentPlayer().UserName != "Bob" || env.Match.TurnPhase != engine.PhaseAwaitingRoll {
+			t.Fatalf("turn should be Bob's: %s %s", env.Match.CurrentPlayer().UserName, env.Match.TurnPhase)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not end the idle turn")
+	}
+	// A vez nova espera os dados: não há o que encerrar
+	select {
+	case env := <-updates:
+		t.Fatalf("a turn waiting for the dice was touched: %s", env.Match.TurnPhase)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
