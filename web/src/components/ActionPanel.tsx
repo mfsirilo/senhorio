@@ -10,6 +10,7 @@ import {
   MatchState,
   Player,
 } from '../types';
+import { AutoEndTurn } from './AutoEndTurn';
 import { LeaveControls } from './LeaveControls';
 
 interface ActionPanelProps {
@@ -29,6 +30,8 @@ interface ActionPanelProps {
   onStartMatch: () => void;
   onJoinPlayer: (name: string) => void;
   onLeaveRoom: () => void;
+  onAddBot: () => void;
+  onRemoveBot: (playerId: string) => void;
   currentUserHandle: string;
 }
 
@@ -147,6 +150,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
   onStartMatch,
   onJoinPlayer,
   onLeaveRoom,
+  onAddBot,
+  onRemoveBot,
   currentUserHandle,
 }) => {
   const [newJoinName, setNewJoinName] = useState('');
@@ -315,6 +320,17 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                 + Entrar
               </button>
             </div>
+            <button
+              type="button"
+              disabled={match.players.length >= (match.max_players || 6)}
+              onClick={onAddBot}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-gutter-md py-1.5 bg-light-surface-container-low border border-light-on-surface rounded font-label text-label-md hover:bg-light-surface-container disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                smart_toy
+              </span>
+              <span>+ Jogador Virtual</span>
+            </button>
             <button
               type="button"
               disabled={match.players.length < 2}
@@ -653,6 +669,13 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
             )}
 
             {/* Encerrar Turno */}
+            {match.turn_idle && isActingTurn && (
+              <AutoEndTurn
+                key={`${match.current_turn}-${match.current_player_order}-${match.version}`}
+                playsAgain={match.rolled_doubles_extra}
+                onEnd={() => onSendCommand({ type: 'CMD_END_TURN', player_id: actingPlayer.id })}
+              />
+            )}
             {(match.turn_phase === 'MANAGEMENT_PHASE' ||
               (match.turn_phase === 'AWAITING_DECISION' && !pendingNode)) && (
               <button
@@ -697,14 +720,16 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                 ? 'Desistiu'
                 : p.inventory?.length > 0
                 ? 'Habeas Corpus'
+                : p.is_bot
+                ? 'Virtual'
                 : 'Ativo';
 
             return (
+              <div key={p.id} className="flex items-stretch gap-1">
               <button
-                key={p.id}
                 type="button"
                 onClick={() => onFocusNode(p.position)}
-                className={`w-full text-left p-gutter-sm rounded flex items-center justify-between gap-2 transition-colors ${
+                className={`flex-1 min-w-0 text-left p-gutter-sm rounded flex items-center justify-between gap-2 transition-colors ${
                   isCurr
                     ? 'bg-light-surface-variant/50 border-[1.5px] border-light-primary'
                     : 'bg-light-surface-container-low border border-light-outline-variant hover:border-light-on-surface'
@@ -736,6 +761,19 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                   </p>
                 </div>
               </button>
+              {p.is_bot && match.status === 'WAITING' && myPlayers.length > 0 && (
+                <button
+                  type="button"
+                  aria-label={`Remover ${p.user_name}`}
+                  onClick={() => onRemoveBot(p.id)}
+                  className="px-2 border border-light-outline-variant rounded hover:border-light-on-surface"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              )}
+              </div>
             );
           })}
         </div>

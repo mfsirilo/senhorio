@@ -160,6 +160,13 @@ Fonte da verdade: `internal/domain/board/catalog.go`. Ao alterar o catálogo, at
 * Se era dele o maior lance do leilão, o lance é cancelado e todos podem disputar de novo. Se era a vez dele, ela passa adiante (quando há leilão, só depois que ele fecha).
 * Restando um jogador, a partida termina: no `MONOPOLIST` ele vence; no `ANTI_MONOPOLIST` a mesa é encerrada sem vencedor.
 * Antes do início não há desistência: `POST /api/matches/{id}/leave` libera todos os assentos da conta, e a sala vazia é fechada.
+* Se só restarem jogadores virtuais (dois ou mais), a partida é encerrada sem vencedor.
+
+#### Jogador virtual (`is_bot`)
+
+* Entra por `POST /api/matches/{id}/bots` e sai por `POST /api/matches/{id}/bots/{playerID}/remove`, só antes do início e a pedido de quem tem assento na mesa. Não tem conta, e ninguém pode enviar comandos por ele.
+* As decisões ficam em `internal/domain/engine/bot.go`, com regras fixas, e passam pelo mesmo `Execute` dos demais. Quem dá o ritmo é o ator da partida (`Manager.BotDelay`), que também retoma a vez do jogador virtual após um reinício do servidor.
+* No modo `MONOPOLIST`, como não há troca de propriedades, os grupos tendem a ficar divididos e a partida pode não terminar.
     * **Modo `ANTI_MONOPOLIST`:** O jogador é enviado para o **Apoio Social (`IN_POORHOUSE` — Casa 20)**, onde fica isento de taxas e recebe auxílio mínimo do Tesouro Público até acumular saldo para voltar a produzir.
 
 ### 4.4. Gatilhos de Estatização e Vitória Coletiva (`ANTI_MONOPOLIST`)

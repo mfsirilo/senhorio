@@ -108,6 +108,7 @@ export interface Player {
   id: string;
   match_id: string;
   user_id?: string; // conta que controla o peão
+  is_bot?: boolean; // jogador virtual, movido pelo servidor
   user_name: string;
   color: string;
   turn_order: number;
@@ -197,6 +198,7 @@ export interface MatchState {
   worked_this_turn: boolean;
   speculated_this_turn: boolean;
   rolled_doubles_extra: boolean;
+  turn_idle?: boolean; // só resta encerrar o turno
   winner_summary?: string;
   invite_code?: string;
   is_private?: boolean;

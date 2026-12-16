@@ -123,8 +123,7 @@ func (e *Engine) handleResign(m *MatchState, player *Player) (TransitionResult, 
 	return finishTransition(m, bk, strat, append(events, evs...)), nil
 }
 
-// RemoveUser frees all seats of the account in a room that has not started. An empty room is closed so that
-// matchmaking does not hand it out again.
+// RemoveUser frees all seats of the account in a room that has not started.
 func (m *MatchState) RemoveUser(userID string) (TransitionResult, error) {
 	if m.Status != StatusWaiting {
 		return TransitionResult{}, ErrLeaveOnlyWaiting
@@ -132,10 +131,28 @@ func (m *MatchState) RemoveUser(userID string) (TransitionResult, error) {
 	if !m.UserIsSeated(userID) {
 		return TransitionResult{}, ErrNotSeated
 	}
+	return m.removeSeats(func(p *Player) bool { return p.UserID == userID })
+}
+
+// RemoveBot frees the seat of a virtual player in a room that has not started.
+func (m *MatchState) RemoveBot(playerID string) (TransitionResult, error) {
+	if m.Status != StatusWaiting {
+		return TransitionResult{}, ErrMatchAlreadyStarted
+	}
+	if p := m.FindPlayer(playerID); p == nil || !p.IsBot {
+		return TransitionResult{}, ErrNotABot
+	}
+	return m.removeSeats(func(p *Player) bool { return p.ID == playerID })
+}
+
+// removeSeats renumbers who stays. A room without people is emptied and closed, so that matchmaking does not
+// hand it out again.
+func (m *MatchState) removeSeats(leaves func(*Player) bool) (TransitionResult, error) {
+	peopleStay := slices.ContainsFunc(m.Players, func(p *Player) bool { return !p.IsBot && !leaves(p) })
 	bk := ledger.NewBookkeeper(m.ID, m.CurrentTurn)
 	staying := []*Player{}
 	for _, p := range m.Players {
-		if p.UserID != userID {
+		if peopleStay && !leaves(p) {
 			staying = append(staying, p)
 			p.TurnOrder = len(staying)
 			continue
@@ -151,7 +168,7 @@ func (m *MatchState) RemoveUser(userID string) (TransitionResult, error) {
 		}
 	}
 	m.Players = staying
-	if len(staying) == 0 {
+	if !peopleStay {
 		m.Status = StatusFinished
 		m.TurnPhase = PhaseGameOver
 		m.WinnerSummary = "Sala fechada: todos saíram antes do início."

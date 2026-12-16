@@ -5,6 +5,7 @@ import { Board1906 } from './components/Board1906';
 import { HelpDialog } from './components/HelpDialog';
 import { LobbyView } from './components/LobbyView';
 import { SyncView } from './components/SyncView';
+import { canFullscreen, enterLandscapeFullscreen, isInstalled, leaveFullscreen } from './fullscreen';
 import { useMatchSocket } from './hooks/useMatchSocket';
 import { apiPost, clearSession, getToken, loadSessionUser, resolveActingPlayer, saveSession } from './session';
 import { BoardCatalog, LaborSectorSpec, UserAccount } from './types';
@@ -45,6 +46,11 @@ export const App: React.FC = () => {
 
   const { match, setMatch, events, connected, lastError, setLastError, lastDice, lastCard, sendCommand } =
     useMatchSocket(currentUser ? activeMatchId : null);
+
+  // Fora da mesa em 3D a tela volta ao normal
+  useEffect(() => {
+    if (!activeMatchId || boardMode === '2d') leaveFullscreen();
+  }, [activeMatchId, boardMode]);
 
   // Load Master Board Catalog
   useEffect(() => {
@@ -127,6 +133,17 @@ export const App: React.FC = () => {
     }
   };
 
+  const postRoom = async (path: string) => {
+    if (!activeMatchId) return;
+    const resp = await apiPost(`/api/matches/${activeMatchId}/${path}`);
+    const data = await resp.json().catch(() => null);
+    if (resp.ok && data?.match) {
+      setMatch(data.match);
+    } else {
+      setLastError(data?.error || 'Não foi possível concluir a ação');
+    }
+  };
+
   const handleStartMatch = async () => {
     if (!activeMatchId) return;
     const resp = await apiPost(`/api/matches/${activeMatchId}/start`);
@@ -183,7 +200,7 @@ export const App: React.FC = () => {
           </div>
 
           {/* Ações Contextuais do Cabeçalho */}
-          <div className="flex items-center gap-gutter-sm">
+          <div className="flex flex-wrap items-center gap-gutter-sm [&>button]:whitespace-nowrap">
             {isAuthScreen && (
               <span
                 role="status"
@@ -307,6 +324,25 @@ export const App: React.FC = () => {
                   screen_rotation
                 </span>
                 <p className="font-headline text-title-lg">Deite o celular para jogar em 3D</p>
+                {canFullscreen ? (
+                  <button
+                    type="button"
+                    onClick={() => enterLandscapeFullscreen().catch(() => setLastError('O navegador não permitiu a tela cheia'))}
+                    className="inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-md bg-light-primary text-light-on-primary border-[1.5px] border-light-on-surface rounded shadow-[0_2px_0_#1C1B1A] font-label text-label-lg"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      fullscreen
+                    </span>
+                    <span>Girar e usar tela cheia</span>
+                  </button>
+                ) : (
+                  !isInstalled && (
+                    <p className="max-w-xs font-body text-body-sm text-light-on-surface-variant">
+                      Para jogar em tela cheia no iPhone, toque em Compartilhar, depois em "Adicionar à Tela de Início", e
+                      abra o jogo por lá.
+                    </p>
+                  )
+                )}
                 <button
                   type="button"
                   onClick={() => setBoardMode('2d')}
@@ -374,6 +410,8 @@ export const App: React.FC = () => {
             onStartMatch={handleStartMatch}
             onJoinPlayer={handleJoinPlayer}
             onLeaveRoom={handleLeaveRoom}
+            onAddBot={() => postRoom('bots')}
+            onRemoveBot={(id) => postRoom(`bots/${id}/remove`)}
             currentUserHandle={currentUser.handle}
           />
         </main>

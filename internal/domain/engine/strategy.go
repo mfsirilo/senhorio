@@ -21,6 +21,7 @@ var (
 	ErrInsufficientFunds   = errors.New("saldo insuficiente para concluir a operação")
 	ErrAssetNotAvailable   = errors.New("este ativo não está disponível para compra")
 	ErrPlayerOut           = errors.New("quem faliu ou desistiu não pode mais jogar nesta partida")
+	ErrNotABot             = errors.New("este jogador não é virtual")
 	ErrLeaveOnlyWaiting    = errors.New("a partida já começou: use a opção de desistir")
 	ErrUniformBuildRule    = errors.New("as benfeitorias devem ser construídas ou vendidas uniformemente no grupo")
 )

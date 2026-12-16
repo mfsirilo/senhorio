@@ -164,6 +164,14 @@ func (e *Engine) Execute(m *MatchState, cmd Command) (TransitionResult, error) {
 
 // finishTransition closes every accepted command: victory check, version bump and derived fields.
 func finishTransition(m *MatchState, bk *ledger.Bookkeeper, strat RuleStrategy, events []GameEvent) TransitionResult {
+	if active := activePlayers(m); m.Status == StatusInProgress && len(active) > 1 && !slices.ContainsFunc(active, func(p *Player) bool { return !p.IsBot }) {
+		summary := "Mesa encerrada: só restaram jogadores virtuais."
+		events = append(events, finishMatch(m, summary, map[string]any{
+			"mode":         m.GameMode,
+			"victory_type": "ABANDONED",
+			"summary":      summary,
+		}))
+	}
 	if m.Status == StatusInProgress {
 		if won, summary, payload := strat.CheckVictory(m); won {
 			events = append(events, finishMatch(m, summary, payload))
@@ -915,29 +923,38 @@ func (e *Engine) handleBuyAsset(m *MatchState, bk *ledger.Bookkeeper, player *Pl
 	return []GameEvent{ev}, nil
 }
 
-func (e *Engine) handleBuySector(m *MatchState, bk *ledger.Bookkeeper, player *Player, sectorID board.SectorID) ([]GameEvent, error) {
+// checkBuySector tells whether the player can buy the adjacent sector now.
+func checkBuySector(m *MatchState, player *Player, sectorID board.SectorID) (*LaborSectorState, board.LaborSectorSpec, error) {
 	if m.TurnPhase != PhaseAwaitingDecision && m.TurnPhase != PhaseManagement {
-		return nil, ErrInvalidPhase
+		return nil, board.LaborSectorSpec{}, ErrInvalidPhase
 	}
 	adjSpec, ok := board.AdjacentSectorForPosition(player.Position)
 	if !ok {
-		return nil, fmt.Errorf("você precisa estar em uma casa adjacente ao setor para adquirir sua concessão")
+		return nil, adjSpec, fmt.Errorf("você precisa estar em uma casa adjacente ao setor para adquirir sua concessão")
 	}
 	if sectorID != "" && sectorID != adjSpec.ID {
-		return nil, fmt.Errorf("você só pode adquirir o setor adjacente (%s)", adjSpec.NamePT)
+		return nil, adjSpec, fmt.Errorf("você só pode adquirir o setor adjacente (%s)", adjSpec.NamePT)
 	}
 	if !adjSpec.Purchasable {
-		return nil, fmt.Errorf("%s é Terra Livre e não pode ser privatizada", adjSpec.NamePT)
+		return nil, adjSpec, fmt.Errorf("%s é Terra Livre e não pode ser privatizada", adjSpec.NamePT)
 	}
 	secState := m.FindSector(adjSpec.ID)
 	if secState == nil || secState.OwnerPlayerID != nil || secState.IsNationalized || m.Treasury.SectorsNationalized {
-		return nil, ErrAssetNotAvailable
+		return nil, adjSpec, ErrAssetNotAvailable
 	}
 	if player.Balance < adjSpec.PurchasePrice {
-		return nil, ErrInsufficientFunds
+		return nil, adjSpec, ErrInsufficientFunds
+	}
+	return secState, adjSpec, nil
+}
+
+func (e *Engine) handleBuySector(m *MatchState, bk *ledger.Bookkeeper, player *Player, sectorID board.SectorID) ([]GameEvent, error) {
+	secState, adjSpec, err := checkBuySector(m, player, sectorID)
+	if err != nil {
+		return nil, err
 	}
 
-	_, err := bk.RecordTransfer(
+	_, err = bk.RecordTransfer(
 		ledger.AccountPlayer, player.ID, &player.Balance,
 		ledger.AccountBank, ledger.SystemBankID, nil,
 		adjSpec.PurchasePrice,
@@ -1100,30 +1117,31 @@ func settleAuctionIfDone(m *MatchState, bk *ledger.Bookkeeper) ([]GameEvent, err
 	return events, nil
 }
 
-func (e *Engine) handleBuildImprovement(m *MatchState, bk *ledger.Bookkeeper, player *Player, boardIndex int) ([]GameEvent, error) {
+// checkBuild tells whether the player can build on the lot now.
+func checkBuild(m *MatchState, player *Player, boardIndex int) (*AssetState, board.BoardNodeSpec, error) {
+	spec, err := board.GetNode(boardIndex)
 	if m.TurnPhase != PhaseManagement && m.TurnPhase != PhaseAwaitingDecision {
-		return nil, ErrInvalidPhase
+		return nil, spec, ErrInvalidPhase
 	}
 	asset := m.FindAssetByNode(boardIndex)
 	if asset == nil || asset.OwnerPlayerID == nil || *asset.OwnerPlayerID != player.ID || asset.IsMortgaged || asset.IsPubliclyOwned {
-		return nil, fmt.Errorf("você não possui este lote livre de hipoteca")
+		return nil, spec, fmt.Errorf("você não possui este lote livre de hipoteca")
 	}
-	spec, err := board.GetNode(boardIndex)
 	if err != nil || spec.Type != board.NodeLandLot {
-		return nil, fmt.Errorf("apenas lotes de terra (LAND_LOT) permitem construir benfeitorias")
+		return nil, spec, fmt.Errorf("apenas lotes de terra (LAND_LOT) permitem construir benfeitorias")
 	}
 	if asset.ImprovementsCount >= 5 {
-		return nil, fmt.Errorf("limite máximo de 5 benfeitorias atingido neste lote")
+		return nil, spec, fmt.Errorf("limite máximo de 5 benfeitorias atingido neste lote")
 	}
 	if player.Balance < spec.ImprovementCost {
-		return nil, ErrInsufficientFunds
+		return nil, spec, ErrInsufficientFunds
 	}
 
 	// In MONOPOLIST mode, must own all lots in the group to build;
 	// In ANTI_MONOPOLIST mode, any landowner is encouraged to build improvements on their land,
 	// and if they own multiple lots in the same group, improvements must be built uniformly!
 	if m.GameMode == ModeMonopolist && !ownsEntireGroup(m, player.ID, spec.Group) {
-		return nil, fmt.Errorf("no modo Monopolista é necessário possuir todos os lotes do %s para construir", spec.Group)
+		return nil, spec, fmt.Errorf("no modo Monopolista é necessário possuir todos os lotes do %s para construir", spec.Group)
 	}
 
 	// Uniform build rule across owned lots of the same group
@@ -1137,7 +1155,15 @@ func (e *Engine) handleBuildImprovement(m *MatchState, bk *ledger.Bookkeeper, pl
 		}
 	}
 	if asset.ImprovementsCount > minImp {
-		return nil, ErrUniformBuildRule
+		return nil, spec, ErrUniformBuildRule
+	}
+	return asset, spec, nil
+}
+
+func (e *Engine) handleBuildImprovement(m *MatchState, bk *ledger.Bookkeeper, player *Player, boardIndex int) ([]GameEvent, error) {
+	asset, spec, err := checkBuild(m, player, boardIndex)
+	if err != nil {
+		return nil, err
 	}
 
 	_, err = bk.RecordTransfer(
@@ -1264,9 +1290,7 @@ func (e *Engine) handleUnmortgageAsset(m *MatchState, bk *ledger.Bookkeeper, pla
 		return nil, err
 	}
 
-	loan := (spec.PurchasePrice * board.MortgageRatePercent) / 100
-	interest := (loan * board.UnmortgageInterestPercent) / 100
-	payoff := loan + interest
+	payoff := mortgagePayoff(spec)
 	if player.Balance < payoff {
 		return nil, ErrInsufficientFunds
 	}

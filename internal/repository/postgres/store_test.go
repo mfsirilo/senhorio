@@ -109,7 +109,7 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 	room := engine.NewMatch("Sala de espera", engine.ModeMonopolist, nil)
 	_, t1, _ := room.AddPlayerForUser(user.ID, "Elizabeth", "")
 	_, t2, _ := room.AddPlayer("Henry")
-	_, t3, _ := room.AddPlayer("Ada")
+	_, t3, _ := room.AddBot()
 	if err := store.CreateMatch(ctx, room, []ledger.Transaction{t1, t2, t3}); err != nil {
 		t.Fatalf("CreateMatch: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 		t.Fatalf("leave: %v", err)
 	}
 	reloaded, err = store.GetMatch(ctx, room.ID)
-	if err != nil || len(reloaded.Players) != 2 || reloaded.Players[0].UserName != "Henry" || reloaded.Players[0].TurnOrder != 1 || reloaded.Players[1].TurnOrder != 2 {
+	if err != nil || len(reloaded.Players) != 2 || reloaded.Players[0].UserName != "Henry" || reloaded.Players[0].TurnOrder != 1 || reloaded.Players[1].TurnOrder != 2 || reloaded.Players[0].IsBot || !reloaded.Players[1].IsBot {
 		t.Fatalf("seats after leave: %+v err=%v", reloaded, err)
 	}
 }

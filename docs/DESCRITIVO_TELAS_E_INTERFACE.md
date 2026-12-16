@@ -127,6 +127,9 @@ Cartão elevado centralizado exibido durante a carga inicial da partida:
 2. **Painel de Leilão Público (`AUCTION_IN_PROGRESS`):** Lances rápidos `+$5`, `+$10`, `Passar` ou valor customizado, para os peões da própria conta.
 3. **Ações do Turno (`SUA_VEZ` / `AGUARDANDO`):** Botões contextuais para `Lançar Dados`, `Fiança ($50)`, `Habeas Corpus`, `Comprar Ativo`, `Abrir Leilão`, `Trabalhar`, `Adquirir Concessão`, `Operar $10 na Bolsa Cripto`, `Solicitar Apoio Social / Declarar Falência` e `Encerrar Turno`.
    * **Sair da partida:** `Desistir da partida` fica no fim do cartão de Participantes e pede confirmação; na sala de espera, o botão é `Sair da mesa` e, na fila, `Sair da fila`.
+   * **Jogador virtual:** `+ Jogador Virtual` na fila e na sala de espera; o ✕ ao lado do nome remove antes do início.
+   * **Encerramento automático:** quando o servidor informa `turn_idle`, uma contagem de 5 s encerra o turno. `Esperar` cancela, e uma janela aberta pausa.
+   * **Celular em pé (3D):** `Girar e usar tela cheia` maximiza e trava a tela deitada. No iPhone, que não permite isso a páginas, aparece a orientação de adicionar à Tela de Início.
    * **Ajuda:** o botão `Ajuda` do cabeçalho abre uma janela com o que fazer naquele momento da partida e as perguntas comuns sobre as regras do modo em jogo, com busca. Os textos ficam em `web/src/help.ts`: ao mudar uma regra no motor, atualize-os.
 4. **Participantes:** Lista clicável (foca a casa do peão no tabuleiro) com posição `[XX]`, local atual, status, caixa e patrimônio líquido.
 5. **Inspetor de Propriedade / Setor:** Exibe grupo, nome original de 1904/1906, grade `Aluguel Solo | Benfeitoria | Hipoteca 50%`, progressão `Nív. 1–5` e botões `+ Construir`, `Vender`, `Hipotecar` e `Resgatar Hipoteca`.

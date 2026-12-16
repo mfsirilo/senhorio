@@ -146,6 +146,7 @@ type Player struct {
 	ID                 string          `json:"id"`
 	MatchID            string          `json:"match_id"`
 	UserID             string          `json:"user_id,omitempty"` // Conta que controla este peão
+	IsBot              bool            `json:"is_bot,omitempty"`  // Jogador virtual: sem conta, joga sozinho
 	UserName           string          `json:"user_name"`
 	Color              string          `json:"color"`
 	TurnOrder          int             `json:"turn_order"`
@@ -214,6 +215,7 @@ type MatchState struct {
 	WorkedThisTurn       bool               `json:"worked_this_turn"`
 	SpeculatedThisTurn   bool               `json:"speculated_this_turn"`
 	RolledDoublesExtra   bool               `json:"rolled_doubles_extra"`
+	TurnIdle             bool               `json:"turn_idle"` // Derivado: só resta encerrar o turno
 	DeckOrder            []string           `json:"deck_order"`
 	DeckCursor           int                `json:"deck_cursor"`
 	WinnerSummary        string             `json:"winner_summary,omitempty"`
@@ -363,6 +365,9 @@ func (m *MatchState) UserIsSeated(userID string) bool {
 func (m *MatchState) AddPlayerForUser(userID string, userName string, preferredColor string) (*Player, ledger.Transaction, error) {
 	for _, existing := range m.Players {
 		if strings.EqualFold(existing.UserName, userName) {
+			if existing.IsBot {
+				return nil, ledger.Transaction{}, ErrNameTaken
+			}
 			if existing.UserID == "" {
 				existing.UserID = userID
 			} else if existing.UserID != userID {
@@ -521,6 +526,7 @@ func (m *MatchState) CalculateNetWorth(playerID string) board.Money {
 
 // SyncDerivedFields updates float dollar mirrors and net worths for JSON transport.
 func (m *MatchState) SyncDerivedFields() {
+	m.TurnIdle = turnIsIdle(m)
 	m.MotherEarthDollars = m.MotherEarthWage.ToDollarsFloat()
 	m.Treasury.FundBalanceDollars = m.Treasury.FundBalance.ToDollarsFloat()
 	m.Treasury.TotalDividendsDollars = m.Treasury.TotalDividendsPaid.ToDollarsFloat()

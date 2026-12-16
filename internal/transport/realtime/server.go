@@ -79,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/matches/{id}", s.handleGetMatch)
 	mux.HandleFunc("POST /api/matches/{id}/join", s.requireUser(s.handleJoinMatch))
 	mux.HandleFunc("POST /api/matches/{id}/start", s.requireUser(s.handleStartMatch))
+	mux.HandleFunc("POST /api/matches/{id}/bots", s.requireUser(s.handleAddBot))
+	mux.HandleFunc("POST /api/matches/{id}/bots/{playerID}/remove", s.requireUser(s.handleRemoveBot))
 	mux.HandleFunc("POST /api/matches/{id}/leave", s.requireUser(s.handleLeaveMatch))
 	mux.HandleFunc("POST /api/matches/{id}/commands", s.requireUser(s.handlePostCommand))
 	mux.HandleFunc("GET /api/matches/{id}/ledger", s.handleGetLedger)
@@ -609,6 +611,24 @@ func (s *Server) handleStartMatch(w http.ResponseWriter, r *http.Request, user *
 		"match":  m,
 		"events": res.Events,
 	})
+}
+
+func (s *Server) handleAddBot(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
+	m, err := s.actors.AddBot(r.Context(), r.PathValue("id"), user.ID)
+	if err != nil {
+		writeActorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"match": m})
+}
+
+func (s *Server) handleRemoveBot(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
+	m, err := s.actors.RemoveBot(r.Context(), r.PathValue("id"), user.ID, r.PathValue("playerID"))
+	if err != nil {
+		writeActorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"match": m})
 }
 
 func (s *Server) handleLeaveMatch(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {

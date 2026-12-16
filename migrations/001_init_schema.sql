@@ -91,6 +91,9 @@ ALTER TABLE match_players ADD CONSTRAINT match_players_status_check
 -- Conta que controla o peão (NULL apenas em partidas anteriores a esta coluna)
 ALTER TABLE match_players ADD COLUMN IF NOT EXISTS user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;
 
+-- Jogador virtual: não tem conta e é movido pelo servidor
+ALTER TABLE match_players ADD COLUMN IF NOT EXISTS is_bot BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE INDEX IF NOT EXISTS idx_match_players_match ON match_players(match_id);
 
 -- 4. Ativos Perimetrais do Tabuleiro (match_assets)

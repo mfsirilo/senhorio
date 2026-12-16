@@ -150,6 +150,28 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
     }
   };
 
+  const handleAddBotToQueue = async () => {
+    if (!queuedMatch) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const resp = await apiPost(`/api/matches/${queuedMatch.id}/bots`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        setError(data?.error || 'Não foi possível incluir o jogador virtual');
+        return;
+      }
+      setQueuedMatch(data.match);
+      if (data.match.players.length >= (data.match.max_players || 4)) {
+        await apiPost(`/api/matches/${queuedMatch.id}/start`);
+      }
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAddLocalGuestToQueue = async () => {
     if (!queuedMatch) return;
     const guestNames = ['Alan_Turing', 'Grace_Hopper', 'Satoshi_Node', 'Linus_Kernel'];
@@ -446,7 +468,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
                                 isSelf ? 'text-light-primary' : 'text-light-secondary'
                               }`}
                             >
-                              {isSelf ? 'VOCÊ • PRONTO' : 'CONECTADO • PRONTO'}
+                              {isSelf ? 'VOCÊ • PRONTO' : 'is_bot' in slotPlayer && slotPlayer.is_bot ? 'VIRTUAL • PRONTO' : 'CONECTADO • PRONTO'}
                             </p>
                           </div>
                         </div>
@@ -500,6 +522,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
                     >
                       <span className="material-symbols-outlined text-[16px]">person_add</span>
                       <span>+ Jogador Local</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleAddBotToQueue}
+                      className="inline-flex items-center gap-1 px-gutter-sm py-1 bg-light-surface-container-lowest border border-light-on-surface rounded-sm font-label text-label-md hover:bg-light-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        smart_toy
+                      </span>
+                      <span>+ Jogador Virtual</span>
                     </button>
 
                     {squadPlayers.length >= 2 && (

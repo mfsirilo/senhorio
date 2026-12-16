@@ -18,7 +18,8 @@ export const LeaveControls: React.FC<LeaveControlsProps> = ({ match, currentUser
 
   const waiting = match.status === 'WAITING';
   const chosen = seats.find((p) => p.id === chosenId) || seats[0];
-  const remaining = match.players.filter((p) => !isOut(p)).length - 1;
+  const others = match.players.filter((p) => !isOut(p) && p.id !== chosen.id);
+  const onlyBots = others.length > 1 && others.every((p) => p.is_bot);
   const georgist = match.game_mode === 'ANTI_MONOPOLIST';
   const label = waiting ? 'Sair da mesa' : 'Desistir da partida';
 
@@ -77,7 +78,12 @@ export const LeaveControls: React.FC<LeaveControlsProps> = ({ match, currentUser
                   As propriedades de {chosen.user_name} voltam ao Banco e o dinheiro vai para o{' '}
                   {georgist ? 'Tesouro Público' : 'Banco'}. Não dá para voltar a jogar nesta partida, só assistir.
                 </p>
-                {remaining === 1 && (
+                {onlyBots && (
+                  <p className="font-semibold text-light-on-surface">
+                    Só vão sobrar jogadores virtuais, então a partida será encerrada.
+                  </p>
+                )}
+                {others.length === 1 && (
                   <p className="font-semibold text-light-on-surface">
                     {georgist
                       ? 'Só vai sobrar um jogador, então a mesa será encerrada sem vencedor.'

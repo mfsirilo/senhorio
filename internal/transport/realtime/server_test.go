@@ -411,3 +411,57 @@ func TestLeaveAndResign(t *testing.T) {
 		t.Fatalf("resign: got %d status %s", got, out.Match.Status)
 	}
 }
+
+func TestVirtualPlayerPlaysOnTheServer(t *testing.T) {
+	store := memory.NewStore()
+	mgr := actor.NewManager(store, engine.NewEngine(nil))
+	mgr.BotDelay = func(engine.TransitionResult) time.Duration { return time.Millisecond }
+	ts := httptest.NewServer(realtime.NewServer(store, mgr, "").Handler())
+	defer ts.Close()
+
+	ada, eve := registerUser(t, ts.URL, "Ada"), registerUser(t, ts.URL, "Eve")
+	var out struct {
+		Match engine.MatchState `json:"match"`
+	}
+	postJSON(t, ts.URL+"/api/matches", ada, map[string]any{"name": "Solo", "game_mode": "ANTI_MONOPOLIST", "player_names": []string{"Ada"}}, &out)
+	base := ts.URL + "/api/matches/" + out.Match.ID
+	if got := postJSON(t, base+"/bots", eve, nil, nil); got != http.StatusForbidden {
+		t.Fatalf("outsider adding a bot: got %d, want 403", got)
+	}
+	for range 2 {
+		if got := postJSON(t, base+"/bots", ada, nil, &out); got != http.StatusOK {
+			t.Fatalf("add bot: %d", got)
+		}
+	}
+	if got := postJSON(t, base+"/bots/"+out.Match.Players[2].ID+"/remove", ada, nil, nil); got != http.StatusOK {
+		t.Fatalf("remove bot: %d", got)
+	}
+	postJSON(t, base+"/start", ada, nil, nil)
+	adaID, botID := out.Match.Players[0].ID, out.Match.Players[1].ID
+	if got := postJSON(t, base+"/commands", ada, engine.Command{Type: engine.CmdRollDice, PlayerID: botID}, nil); got != http.StatusForbidden {
+		t.Fatalf("playing for the bot: got %d, want 403", got)
+	}
+
+	// Ada joga pelas mesmas regras até a rodada 4; nas vezes do jogador virtual o servidor age sozinho
+	eng := engine.NewEngine(nil)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		m, err := store.GetMatch(t.Context(), out.Match.ID)
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("match got stuck: err=%v %+v", err, m)
+		}
+		if m.Status == engine.StatusFinished || m.CurrentTurn >= 4 {
+			return
+		}
+		adaActs := m.CurrentPlayer().ID == adaID
+		if auc := m.ActiveAuction; auc != nil {
+			adaActs = engine.BotToAct(m) == nil
+		}
+		if adaActs {
+			cmd := eng.BotCommand(m, m.FindPlayer(adaID))
+			postJSON(t, base+"/commands", ada, cmd, nil)
+		} else {
+			time.Sleep(time.Millisecond)
+		}
+	}
+}

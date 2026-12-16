@@ -25,6 +25,7 @@ export function whatNow(
       steps: [
         'Para jogar com qualquer pessoa, escolha o modo e entre na fila. A partida começa sozinha quando a sala enche, ou antes, com "Iniciar Agora", a partir de 2 jogadores.',
         'Para jogar com amigos, crie uma sala por convite e envie o código, ou digite o código que você recebeu.',
+        'Para jogar sozinho, entre na fila ou crie uma sala e use "+ Jogador Virtual": ele joga sem ninguém controlar.',
         'Para jogar várias pessoas no mesmo aparelho, use "+ Jogador Local" na fila ou "Adicionar operador local" dentro da sala.',
       ],
     };
@@ -44,6 +45,7 @@ export function whatNow(
     return {
       title: 'A sala está esperando jogadores',
       steps: [
+        'Está sozinho? Toque em "+ Jogador Virtual" para jogar contra o computador.',
         'Envie o código de convite ou o link da sala para quem vai jogar.',
         match.players.length < 2
           ? 'É preciso ter pelo menos 2 jogadores para iniciar.'
@@ -92,7 +94,9 @@ export function whatNow(
     return {
       title: `É a vez de ${current.user_name}`,
       steps: [
-        'Você não precisa fazer nada agora.',
+        current.is_bot
+          ? 'É um jogador virtual: ele joga sozinho em alguns segundos.'
+          : 'Você não precisa fazer nada agora.',
         'Enquanto espera, toque em uma casa do tabuleiro para ver o preço, o dono e o aluguel.',
       ],
     };
@@ -212,6 +216,13 @@ export function helpTopics(catalog: BoardCatalog, mode: GameMode | null): HelpTo
       answer: [
         `Você começa com ${$(p.initial_player_balance)} e recebe ${$(p.mother_earth_cycle_wage)} cada vez que chega à Casa 40 ou passa por ela.`,
         'Também ganha trabalhando nos setores do centro, cobrando aluguel e, às vezes, com as cartas de Sorte ou Revés.',
+      ],
+    },
+    {
+      section: 'O básico',
+      question: 'Por que meu turno encerrou sozinho?',
+      answer: [
+        'Quando não há mais nada a fazer, o turno encerra em alguns segundos. Para vender ou hipotecar algo antes, toque em "Esperar".',
       ],
     },
     {
@@ -344,6 +355,14 @@ export function helpTopics(catalog: BoardCatalog, mode: GameMode | null): HelpTo
           p.nationalize_sectors
         )}, os setores deixam de cobrar taxa e o salário da volta sobe ${$(p.mother_earth_wage_boost)}.`,
         'Os donos são indenizados. Dali em diante, o excedente é dividido entre os jogadores.',
+      ],
+    },
+    {
+      section: 'Jogador virtual',
+      question: 'Como jogo contra o computador?',
+      answer: [
+        'Antes de a partida começar, toque em "+ Jogador Virtual", na fila ou dentro da sala. Dá para colocar mais de um.',
+        'Ele segue as mesmas regras que você. Se só restarem jogadores virtuais na mesa, a partida é encerrada.',
       ],
     },
     {
