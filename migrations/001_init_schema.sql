@@ -76,12 +76,17 @@ CREATE TABLE IF NOT EXISTS match_players (
     turn_order INTEGER NOT NULL CHECK (turn_order >= 1),
     balance NUMERIC(12,2) NOT NULL DEFAULT 100.00,
     position INTEGER NOT NULL DEFAULT 40 CHECK (position BETWEEN 1 AND 40),
-    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'IN_JAIL', 'IN_POORHOUSE', 'BANKRUPT')),
+    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'IN_JAIL', 'IN_POORHOUSE', 'BANKRUPT', 'RESIGNED')),
     jail_turns INTEGER NOT NULL DEFAULT 0 CHECK (jail_turns >= 0),
     consecutive_doubles INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_doubles >= 0),
     skip_next_turn BOOLEAN NOT NULL DEFAULT FALSE,
     UNIQUE (match_id, turn_order)
 );
+
+-- Bancos criados antes da desistência têm a restrição sem 'RESIGNED'
+ALTER TABLE match_players DROP CONSTRAINT IF EXISTS match_players_status_check;
+ALTER TABLE match_players ADD CONSTRAINT match_players_status_check
+    CHECK (status IN ('ACTIVE', 'IN_JAIL', 'IN_POORHOUSE', 'BANKRUPT', 'RESIGNED'));
 
 -- Conta que controla o peão (NULL apenas em partidas anteriores a esta coluna)
 ALTER TABLE match_players ADD COLUMN IF NOT EXISTS user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;

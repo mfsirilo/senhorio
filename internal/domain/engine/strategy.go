@@ -20,6 +20,8 @@ var (
 	ErrInvalidPhase        = errors.New("ação inválida para a fase atual do turno")
 	ErrInsufficientFunds   = errors.New("saldo insuficiente para concluir a operação")
 	ErrAssetNotAvailable   = errors.New("este ativo não está disponível para compra")
+	ErrPlayerOut           = errors.New("quem faliu ou desistiu não pode mais jogar nesta partida")
+	ErrLeaveOnlyWaiting    = errors.New("a partida já começou: use a opção de desistir")
 	ErrUniformBuildRule    = errors.New("as benfeitorias devem ser construídas ou vendidas uniformemente no grupo")
 )
 
@@ -322,11 +324,11 @@ func (s *AntiMonopolistStrategy) RunEndOfRoundHooks(m *MatchState, bk *ledger.Bo
 	}
 
 	// Step 2d: Post-nationalization social dividend if Treasury continues accumulating >= $300
-	if m.Treasury.SectorsNationalized && m.Treasury.FundBalance >= board.NationalizeSectorsThreshold && len(m.Players) > 0 {
-		perPlayer := board.NationalizeSectorsThreshold / board.Money(len(m.Players))
+	if active := len(activePlayers(m)); m.Treasury.SectorsNationalized && m.Treasury.FundBalance >= board.NationalizeSectorsThreshold && active > 0 {
+		perPlayer := board.NationalizeSectorsThreshold / board.Money(active)
 		if perPlayer > 0 {
 			for _, p := range m.Players {
-				if p.Status != PlayerBankrupt {
+				if !p.IsOut() {
 					_, _ = bk.RecordTransfer(
 						ledger.AccountPublicTreasury, ledger.SystemTreasuryID, &m.Treasury.FundBalance,
 						ledger.AccountPlayer, p.ID, &p.Balance,
@@ -479,11 +481,12 @@ func nationalizeLaborSectors(m *MatchState, bk *ledger.Bookkeeper, thresholdCost
 }
 
 func (s *AntiMonopolistStrategy) CheckVictory(m *MatchState) (bool, string, map[string]any) {
-	if len(m.Players) == 0 {
+	contenders := activePlayers(m)
+	if len(contenders) == 0 {
 		return false, "", nil
 	}
 	minWorth := board.Money(-1)
-	for _, p := range m.Players {
+	for _, p := range contenders {
 		nw := m.CalculateNetWorth(p.ID)
 		if minWorth < 0 || nw < minWorth {
 			minWorth = nw
@@ -575,7 +578,7 @@ func (s *MonopolistStrategy) PayLaborSector(
 	rentDest := "NONE"
 	if sectorSpec.LandRent > 0 && sectorState.OwnerPlayerID != nil && *sectorState.OwnerPlayerID != worker.ID {
 		owner := m.FindPlayer(*sectorState.OwnerPlayerID)
-		if owner != nil && owner.Status != PlayerBankrupt {
+		if owner != nil && !owner.IsOut() {
 			rentPaid = sectorSpec.LandRent
 			rentDest = owner.ID
 			if _, err := bk.RecordTransfer(
@@ -619,18 +622,7 @@ func (s *MonopolistStrategy) HandleInsolvency(m *MatchState, bk *ledger.Bookkeep
 	player.Status = PlayerBankrupt
 	player.ConsecutiveDoubles = 0
 
-	for _, a := range m.Assets {
-		if a.OwnerPlayerID != nil && *a.OwnerPlayerID == player.ID {
-			a.OwnerPlayerID = nil
-			a.ImprovementsCount = 0
-			a.IsMortgaged = false
-		}
-	}
-	for _, sec := range m.LaborSectors {
-		if sec.OwnerPlayerID != nil && *sec.OwnerPlayerID == player.ID {
-			sec.OwnerPlayerID = nil
-		}
-	}
+	returnHoldingsToBank(m, player.ID)
 
 	ev := NewGameEvent(m.ID, EvtPlayerBankrupt, map[string]any{
 		"player_id":   player.ID,
@@ -649,16 +641,18 @@ func (s *MonopolistStrategy) CheckVictory(m *MatchState) (bool, string, map[stri
 	if len(m.Players) < 2 {
 		return false, "", nil
 	}
-	var survivors []*Player
-	for _, p := range m.Players {
-		if p.Status != PlayerBankrupt {
-			survivors = append(survivors, p)
-		}
-	}
+	survivors := activePlayers(m)
 	if len(survivors) == 1 {
 		winner := survivors[0]
 		nw := m.CalculateNetWorth(winner.ID)
-		summary := fmt.Sprintf("Vitória Monopolista de %s! Todos os concorrentes faliram (patrimônio final: %s).", winner.UserName, nw.FormatBRLStyle())
+		reason := "Todos os concorrentes faliram"
+		for _, p := range m.Players {
+			if p.Status == PlayerResigned {
+				reason = "Não restam concorrentes na mesa"
+				break
+			}
+		}
+		summary := fmt.Sprintf("Vitória Monopolista de %s! %s (patrimônio final: %s).", winner.UserName, reason, nw.FormatBRLStyle())
 		return true, summary, map[string]any{
 			"mode":             ModeMonopolist,
 			"victory_type":     "LAST_SOLVENT_MONOPOLIST",

@@ -5,10 +5,12 @@ import {
   formatMoneyCents,
   GameCommand,
   GameEvent,
+  isOut,
   LaborSectorSpec,
   MatchState,
   Player,
 } from '../types';
+import { LeaveControls } from './LeaveControls';
 
 interface ActionPanelProps {
   catalog: BoardCatalog;
@@ -26,6 +28,7 @@ interface ActionPanelProps {
   onSendCommand: (cmd: GameCommand) => void;
   onStartMatch: () => void;
   onJoinPlayer: (name: string) => void;
+  onLeaveRoom: () => void;
   currentUserHandle: string;
 }
 
@@ -106,6 +109,12 @@ function describeEventPT(ev: GameEvent): { badge: string; badgeColor: string; te
         badgeColor: 'text-light-error',
         text: `${p.player_name} faliu e foi eliminado da disputa.`,
       };
+    case 'EVT_PLAYER_RESIGNED':
+      return {
+        badge: 'DESISTENCIA',
+        badgeColor: 'text-light-error',
+        text: `${p.player_name} desistiu da partida. Suas propriedades voltaram ao Banco.`,
+      };
     case 'EVT_GAME_OVER':
       return {
         badge: 'FIM_DE_PARTIDA',
@@ -137,6 +146,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
   onSendCommand,
   onStartMatch,
   onJoinPlayer,
+  onLeaveRoom,
   currentUserHandle,
 }) => {
   const [newJoinName, setNewJoinName] = useState('');
@@ -147,7 +157,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
 
   const currentTurnPlayer = match.players.find((p) => p.turn_order === match.current_player_order) || null;
   const myPlayers = match.players.filter((p) => p.user_id === currentUserId);
-  const myBidders = myPlayers.filter((p) => p.status !== 'BANKRUPT');
+  const myActivePlayers = myPlayers.filter((p) => !isOut(p));
+  const bidder = myActivePlayers.find((p) => p.id === customBidBidderId) || myActivePlayers[0];
 
   const isActingTurn = Boolean(actingPlayer && currentTurnPlayer && actingPlayer.id === currentTurnPlayer.id);
 
@@ -182,6 +193,15 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
     const pl = match.players.find((p) => p.id === accId);
     return pl ? pl.user_name.split('_')[0].toUpperCase() : 'OPERADOR';
   };
+
+  const leaveControls = (
+    <LeaveControls
+      match={match}
+      currentUserId={currentUserId}
+      onLeaveRoom={onLeaveRoom}
+      onSendCommand={onSendCommand}
+    />
+  );
 
   return (
     <aside aria-label="Central de Comando" className="flex flex-col gap-gutter-md">
@@ -255,7 +275,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
 
         {match.status === 'FINISHED' && (
           <div className="p-gutter-md bg-light-secondary-container/60 text-light-on-secondary-container border-[1.5px] border-light-secondary rounded font-label text-label-lg">
-            🏆 {match.winner_summary || 'Partida Finalizada!'}
+            {match.winner_summary?.startsWith('Vitória') ? '🏆 ' : ''}
+            {match.winner_summary || 'Partida Finalizada!'}
           </div>
         )}
 
@@ -306,24 +327,26 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
           </div>
         )}
 
-        {match.status === 'IN_PROGRESS' && myPlayers.length === 0 && (
+        {match.status === 'IN_PROGRESS' && myActivePlayers.length === 0 && (
           <p className="pt-1 border-t border-light-outline-variant text-body-sm text-light-on-surface-variant">
-            Você está assistindo a esta partida.
+            {myPlayers.some((p) => p.status === 'RESIGNED')
+              ? 'Você desistiu desta partida e agora está assistindo.'
+              : 'Você está assistindo a esta partida.'}
           </p>
         )}
 
-        {match.status === 'IN_PROGRESS' && myPlayers.length > 1 && (
+        {match.status === 'IN_PROGRESS' && myActivePlayers.length > 1 && (
           <label className="flex flex-col gap-1 pt-1 border-t border-light-outline-variant">
             <span className="font-label text-label-sm text-light-on-surface-variant uppercase">
               Perspectiva de Controle
             </span>
             <select
-              value={myPlayers.some((p) => p.id === controlPlayerId) ? controlPlayerId : 'AUTO'}
+              value={myActivePlayers.some((p) => p.id === controlPlayerId) ? controlPlayerId : 'AUTO'}
               onChange={(e) => onChangeControlPlayer(e.target.value)}
               className="w-full px-gutter-sm py-1.5 bg-light-surface-container-low border border-light-on-surface rounded text-body-sm font-body text-light-on-surface"
             >
               <option value="AUTO">Mesa Local (Seguir Jogador do Turno)</option>
-              {myPlayers.map((p) => (
+              {myActivePlayers.map((p) => (
                 <option key={p.id} value={p.id}>
                   Apenas {p.user_name} ({formatDollars(p.balance_dollars)})
                 </option>
@@ -331,6 +354,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
             </select>
           </label>
         )}
+
+        {match.status === 'WAITING' && leaveControls}
       </section>
 
       {/* Painel Dinâmico de Leilão Público */}
@@ -348,7 +373,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
 
           <div className="flex flex-col gap-1.5">
             {match.players
-              .filter((p) => p.status !== 'BANKRUPT')
+              .filter((p) => !isOut(p))
               .map((p) => {
                 const passed = match.active_auction?.passed_player_ids?.includes(p.id);
                 const isLeader = match.active_auction?.highest_bidder_id === p.id;
@@ -413,14 +438,14 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                 );
               })}
 
-            {myBidders.length > 0 && (
+            {bidder && (
             <div className="flex gap-1 pt-1">
               <select
-                value={customBidBidderId || myBidders[0].id}
+                value={bidder.id}
                 onChange={(e) => setCustomBidBidderId(e.target.value)}
                 className="flex-1 px-2 py-1 bg-light-surface-container-lowest border border-light-on-surface rounded text-body-sm"
               >
-                {myBidders.map((p) => (
+                {myActivePlayers.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.user_name}
                   </option>
@@ -436,7 +461,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const pid = customBidBidderId || myBidders[0].id;
+                  const pid = bidder.id;
                   const amt = Number(customBidAmount);
                   if (pid && amt > 0) {
                     onSendCommand({ type: 'CMD_PLACE_BID', player_id: pid, bid_dollars: amt });
@@ -668,6 +693,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                 ? 'Apoio Social'
                 : p.status === 'BANKRUPT'
                 ? 'Falido'
+                : p.status === 'RESIGNED'
+                ? 'Desistiu'
                 : p.inventory?.length > 0
                 ? 'Habeas Corpus'
                 : 'Ativo';
@@ -712,6 +739,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
             );
           })}
         </div>
+        {match.status === 'IN_PROGRESS' && leaveControls}
       </section>
 
       {/* Cartão 4: Inspetor de Propriedade / Setor */}

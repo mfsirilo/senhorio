@@ -47,6 +47,7 @@ const (
 	PlayerInJail      PlayerStatus = "IN_JAIL"
 	PlayerInPoorhouse PlayerStatus = "IN_POORHOUSE"
 	PlayerBankrupt    PlayerStatus = "BANKRUPT"
+	PlayerResigned    PlayerStatus = "RESIGNED" // Desistiu: pode assistir, mas não volta a jogar
 )
 
 type CommandType string
@@ -68,6 +69,7 @@ const (
 	CmdUseJailCard       CommandType = "CMD_USE_JAIL_CARD"
 	CmdResolveInsolvency CommandType = "CMD_RESOLVE_INSOLVENCY"
 	CmdEndTurn           CommandType = "CMD_END_TURN"
+	CmdResign            CommandType = "CMD_RESIGN"
 )
 
 type EventType string
@@ -86,6 +88,7 @@ const (
 	EvtMortgageChanged         EventType = "EVT_MORTGAGE_CHANGED"
 	EvtSentToPoorhouse         EventType = "EVT_SENT_TO_POORHOUSE"
 	EvtPlayerBankrupt          EventType = "EVT_PLAYER_BANKRUPT"
+	EvtPlayerResigned          EventType = "EVT_PLAYER_RESIGNED"
 	EvtSentToJail              EventType = "EVT_SENT_TO_JAIL"
 	EvtReleasedFromJail        EventType = "EVT_RELEASED_FROM_JAIL"
 	EvtTreasuryNationalization EventType = "EVT_TREASURY_NATIONALIZATION"
@@ -156,6 +159,11 @@ type Player struct {
 	ConsecutiveDoubles int             `json:"consecutive_doubles"`
 	SkipNextTurn       bool            `json:"skip_next_turn"`
 	Inventory          []InventoryItem `json:"inventory"`
+}
+
+// IsOut reports whether the player is no longer disputing the match (bankrupt or resigned).
+func (p *Player) IsOut() bool {
+	return p.Status == PlayerBankrupt || p.Status == PlayerResigned
 }
 
 type AssetState struct {
@@ -377,25 +385,24 @@ func (m *MatchState) AddPlayerForUser(userID string, userName string, preferredC
 	color := strings.TrimSpace(preferredColor)
 	if color == "" {
 		color = defaultPlayerColors[(order-1)%len(defaultPlayerColors)]
-	} else {
-		// If another player already took that exact color, pick the next available palette color
-		for _, existing := range m.Players {
-			if strings.EqualFold(existing.Color, color) {
-				for _, candidate := range defaultPlayerColors {
-					taken := false
-					for _, ep := range m.Players {
-						if strings.EqualFold(ep.Color, candidate) {
-							taken = true
-							break
-						}
-					}
-					if !taken {
-						color = candidate
+	}
+	// If another player already took that exact color, pick the next available palette color
+	for _, existing := range m.Players {
+		if strings.EqualFold(existing.Color, color) {
+			for _, candidate := range defaultPlayerColors {
+				taken := false
+				for _, ep := range m.Players {
+					if strings.EqualFold(ep.Color, candidate) {
+						taken = true
 						break
 					}
 				}
-				break
+				if !taken {
+					color = candidate
+					break
+				}
 			}
+			break
 		}
 	}
 	p := &Player{

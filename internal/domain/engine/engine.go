@@ -79,8 +79,13 @@ func (e *Engine) Execute(m *MatchState, cmd Command) (TransitionResult, error) {
 	if player == nil {
 		return TransitionResult{}, fmt.Errorf("jogador %s não encontrado na partida", cmd.PlayerID)
 	}
-	if player.Status == PlayerBankrupt {
-		return TransitionResult{}, fmt.Errorf("jogador falido não pode executar comandos")
+	if player.IsOut() {
+		return TransitionResult{}, ErrPlayerOut
+	}
+
+	// Resigning is allowed at any moment, even out of turn or during an auction
+	if cmd.Type == CmdResign {
+		return e.handleResign(m, player)
 	}
 
 	// Auction commands can be sent by ANY active non-bankrupt player while an auction is OPEN!
@@ -137,7 +142,7 @@ func (e *Engine) Execute(m *MatchState, cmd Command) (TransitionResult, error) {
 	}
 
 	// Check if player fell into debt after any action
-	if player.Balance < 0 && player.Status != PlayerBankrupt && player.Status != PlayerInPoorhouse {
+	if player.Balance < 0 && !player.IsOut() && player.Status != PlayerInPoorhouse {
 		if !e.canPlayerLiquidateAnything(m, player.ID) {
 			insEvs, insErr := strat.HandleInsolvency(m, bk, player)
 			if insErr != nil {
@@ -154,13 +159,14 @@ func (e *Engine) Execute(m *MatchState, cmd Command) (TransitionResult, error) {
 		m.TurnPhase = PhaseManagement
 	}
 
-	// Check victory conditions after state mutations
+	return finishTransition(m, bk, strat, events), nil
+}
+
+// finishTransition closes every accepted command: victory check, version bump and derived fields.
+func finishTransition(m *MatchState, bk *ledger.Bookkeeper, strat RuleStrategy, events []GameEvent) TransitionResult {
 	if m.Status == StatusInProgress {
 		if won, summary, payload := strat.CheckVictory(m); won {
-			m.Status = StatusFinished
-			m.TurnPhase = PhaseGameOver
-			m.WinnerSummary = summary
-			events = append(events, NewGameEvent(m.ID, EvtGameOver, payload))
+			events = append(events, finishMatch(m, summary, payload))
 		}
 	}
 
@@ -174,10 +180,16 @@ func (e *Engine) Execute(m *MatchState, cmd Command) (TransitionResult, error) {
 	}
 	m.SyncDerivedFields()
 
-	return TransitionResult{
-		Transactions: bk.Entries,
-		Events:       events,
-	}, nil
+	return TransitionResult{Transactions: bk.Entries, Events: events}
+}
+
+func finishMatch(m *MatchState, summary string, payload map[string]any) GameEvent {
+	m.Status = StatusFinished
+	m.TurnPhase = PhaseGameOver
+	m.WinnerSummary = summary
+	m.ActiveAuction = nil
+	m.PendingAssetIndex = 0
+	return NewGameEvent(m.ID, EvtGameOver, payload)
 }
 
 // ----------------------------------------------------------------------------
@@ -462,7 +474,7 @@ func (e *Engine) resolveLanding(m *MatchState, bk *ledger.Bookkeeper, strat Rule
 				}
 				if breakdown.ToOwner > 0 && breakdown.OwnerPlayerID != nil {
 					owner := m.FindPlayer(*breakdown.OwnerPlayerID)
-					if owner != nil && owner.Status != PlayerBankrupt {
+					if owner != nil && !owner.IsOut() {
 						txKind := ledger.TxImprovementRent
 						if nodeSpec.Type != board.NodeLandLot || m.GameMode == ModeMonopolist {
 							txKind = ledger.TxServiceTariff
@@ -563,7 +575,7 @@ func (e *Engine) drawAndApplyActionCard(m *MatchState, bk *ledger.Bookkeeper, st
 		sec := m.FindSector(card.TargetSector)
 		if sec != nil && sec.OwnerPlayerID != nil && *sec.OwnerPlayerID != player.ID && !sec.IsNationalized {
 			owner := m.FindPlayer(*sec.OwnerPlayerID)
-			if owner != nil && owner.Status != PlayerBankrupt {
+			if owner != nil && !owner.IsOut() {
 				_, _ = bk.RecordTransfer(
 					ledger.AccountPlayer, player.ID, &player.Balance,
 					ledger.AccountPlayer, owner.ID, &owner.Balance,
@@ -651,7 +663,7 @@ func (e *Engine) drawAndApplyActionCard(m *MatchState, bk *ledger.Bookkeeper, st
 		asset := m.FindAssetByNode(card.TargetNode)
 		if asset != nil && asset.OwnerPlayerID != nil && *asset.OwnerPlayerID != player.ID && !asset.IsMortgaged && !asset.IsPubliclyOwned {
 			owner := m.FindPlayer(*asset.OwnerPlayerID)
-			if owner != nil && owner.Status != PlayerBankrupt {
+			if owner != nil && !owner.IsOut() {
 				_, _ = bk.RecordTransfer(
 					ledger.AccountPlayer, player.ID, &player.Balance,
 					ledger.AccountPlayer, owner.ID, &owner.Balance,
@@ -826,7 +838,7 @@ func (e *Engine) handleSpeculateBet(m *MatchState, bk *ledger.Bookkeeper, player
 		paidOwner := false
 		if asset8 != nil && asset8.OwnerPlayerID != nil && *asset8.OwnerPlayerID != player.ID && !asset8.IsMortgaged && !asset8.IsPubliclyOwned {
 			owner := m.FindPlayer(*asset8.OwnerPlayerID)
-			if owner != nil && owner.Status != PlayerBankrupt {
+			if owner != nil && !owner.IsOut() {
 				_, _ = bk.RecordTransfer(
 					ledger.AccountPlayer, player.ID, &player.Balance,
 					ledger.AccountPlayer, owner.ID, &owner.Balance,
@@ -1018,84 +1030,74 @@ func (e *Engine) handleAuctionCommand(m *MatchState, player *Player, cmd Command
 		}
 	}
 
-	// Count eligible bidders (all non-bankrupt players)
-	eligible := 0
-	for _, p := range m.Players {
-		if p.Status != PlayerBankrupt {
-			eligible++
+	closeEvs, err := settleAuctionIfDone(m, bk)
+	if err != nil {
+		return TransitionResult{}, err
+	}
+	events = append(events, closeEvs...)
+
+	strat := StrategyForMode(m.GameMode)
+	turnEvs, err := skipTurnIfCurrentIsOut(m, bk, strat)
+	if err != nil {
+		return TransitionResult{}, err
+	}
+	events = append(events, turnEvs...)
+	return finishTransition(m, bk, strat, events), nil
+}
+
+// settleAuctionIfDone closes the open auction when nobody is left to bid:
+//   - everyone passed with no bids -> CANCELLED
+//   - there is a highest bidder and all other players still in the match passed -> CLOSED & SOLD
+func settleAuctionIfDone(m *MatchState, bk *ledger.Bookkeeper) ([]GameEvent, error) {
+	auc := m.ActiveAuction
+	for _, p := range activePlayers(m) {
+		isLeader := auc.HighestBidderID != nil && p.ID == *auc.HighestBidderID
+		if !isLeader && !slices.Contains(auc.PassedPlayerIDs, p.ID) {
+			return nil, nil
 		}
 	}
 
-	// Close auction if:
-	// - Everyone passed with no bids -> CANCELLED
-	// - HighestBidder exists AND all other eligible players have passed -> CLOSED & SOLD
-	shouldClose := false
-	if auc.HighestBidderID == nil && len(auc.PassedPlayerIDs) >= eligible {
-		shouldClose = true
-	} else if auc.HighestBidderID != nil {
-		othersPassed := true
-		for _, p := range m.Players {
-			if p.Status != PlayerBankrupt && p.ID != *auc.HighestBidderID {
-				if !slices.Contains(auc.PassedPlayerIDs, p.ID) {
-					othersPassed = false
-					break
-				}
+	var events []GameEvent
+	if auc.HighestBidderID != nil && auc.AssetID != nil {
+		winner := m.FindPlayer(*auc.HighestBidderID)
+		asset := m.FindAssetByID(*auc.AssetID)
+		if winner != nil && asset != nil {
+			spec, _ := board.GetNode(asset.BoardIndex)
+			_, err := bk.RecordTransfer(
+				ledger.AccountPlayer, winner.ID, &winner.Balance,
+				ledger.AccountBank, ledger.SystemBankID, nil,
+				auc.HighestBid,
+				ledger.TxAuctionPurchase,
+				fmt.Sprintf("Arremate em leilão de %s por %s", spec.NamePT, auc.HighestBid.FormatBRLStyle()),
+			)
+			if err != nil {
+				return nil, err
 			}
-		}
-		if othersPassed {
-			shouldClose = true
-		}
-	}
-
-	if shouldClose {
-		if auc.HighestBidderID != nil && auc.AssetID != nil {
-			winner := m.FindPlayer(*auc.HighestBidderID)
-			asset := m.FindAssetByID(*auc.AssetID)
-			if winner != nil && asset != nil {
-				spec, _ := board.GetNode(asset.BoardIndex)
-				_, err := bk.RecordTransfer(
-					ledger.AccountPlayer, winner.ID, &winner.Balance,
-					ledger.AccountBank, ledger.SystemBankID, nil,
-					auc.HighestBid,
-					ledger.TxAuctionPurchase,
-					fmt.Sprintf("Arremate em leilão de %s por %s", spec.NamePT, auc.HighestBid.FormatBRLStyle()),
-				)
-				if err != nil {
-					return TransitionResult{}, err
-				}
-				wID := winner.ID
-				asset.OwnerPlayerID = &wID
-				auc.Status = "CLOSED"
-				events = append(events, NewGameEvent(m.ID, EvtAuctionClosed, map[string]any{
-					"auction_id":       auc.ID,
-					"board_index":      asset.BoardIndex,
-					"asset_name":       spec.NamePT,
-					"winner_player_id": winner.ID,
-					"winner_name":      winner.UserName,
-					"winning_bid":      auc.HighestBid.ToDollarsFloat(),
-				}))
-			}
-		} else {
-			auc.Status = "CANCELLED"
+			wID := winner.ID
+			asset.OwnerPlayerID = &wID
+			auc.Status = "CLOSED"
 			events = append(events, NewGameEvent(m.ID, EvtAuctionClosed, map[string]any{
 				"auction_id":       auc.ID,
-				"board_index":      auc.BoardIndex,
-				"winner_player_id": nil,
-				"winning_bid":      0,
+				"board_index":      asset.BoardIndex,
+				"asset_name":       spec.NamePT,
+				"winner_player_id": winner.ID,
+				"winner_name":      winner.UserName,
+				"winning_bid":      auc.HighestBid.ToDollarsFloat(),
 			}))
 		}
-		m.ActiveAuction = nil
-		m.PendingAssetIndex = 0
-		m.TurnPhase = PhaseManagement
+	} else {
+		auc.Status = "CANCELLED"
+		events = append(events, NewGameEvent(m.ID, EvtAuctionClosed, map[string]any{
+			"auction_id":       auc.ID,
+			"board_index":      auc.BoardIndex,
+			"winner_player_id": nil,
+			"winning_bid":      0,
+		}))
 	}
-
-	m.Version++
-	m.UpdatedAt = time.Now().UTC()
-	if len(bk.Entries) > 0 {
-		m.RecentTransactions = append(m.RecentTransactions, bk.Entries...)
-	}
-	m.SyncDerivedFields()
-	return TransitionResult{Transactions: bk.Entries, Events: events}, nil
+	m.ActiveAuction = nil
+	m.PendingAssetIndex = 0
+	m.TurnPhase = PhaseManagement
+	return events, nil
 }
 
 func (e *Engine) handleBuildImprovement(m *MatchState, bk *ledger.Bookkeeper, player *Player, boardIndex int) ([]GameEvent, error) {
@@ -1342,7 +1344,21 @@ func (e *Engine) handleEndTurn(m *MatchState, bk *ledger.Bookkeeper, strat RuleS
 		return events, nil
 	}
 
-	// Advance to next non-bankrupt player
+	turnEvs, err := advanceTurn(m, bk, strat)
+	if err != nil {
+		return nil, err
+	}
+	return append(events, turnEvs...), nil
+}
+
+// advanceTurn hands the turn to the next player still in the match, running the round hooks when it wraps.
+func advanceTurn(m *MatchState, bk *ledger.Bookkeeper, strat RuleStrategy) ([]GameEvent, error) {
+	var events []GameEvent
+	m.PendingAssetIndex = 0
+	m.WorkedThisTurn = false
+	m.SpeculatedThisTurn = false
+	m.RolledDoublesExtra = false
+
 	nextOrder, completedRound := nextActivePlayerOrder(m)
 	if completedRound {
 		m.TurnPhase = PhaseEndOfRoundHooks
@@ -1384,7 +1400,7 @@ func nextActivePlayerOrder(m *MatchState) (nextOrder int, wrappedAround bool) {
 		candidate := ((curr - 1 + step) % n) + 1
 		wrapped := (curr - 1 + step) >= n
 		for _, p := range m.Players {
-			if p.TurnOrder == candidate && p.Status != PlayerBankrupt {
+			if p.TurnOrder == candidate && !p.IsOut() {
 				return candidate, wrapped
 			}
 		}

@@ -48,6 +48,7 @@ const (
 	TxNationalizationBuy   TxType = "NATIONALIZATION_BUYOUT"
 	TxNationalizationSpend TxType = "NATIONALIZATION_FUND_SPEND"
 	TxSocialDividend       TxType = "SOCIAL_DIVIDEND"
+	TxResignation          TxType = "RESIGNATION"
 )
 
 // Transaction represents an immutable Double-Entry Bookkeeping entry.

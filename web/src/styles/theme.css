@@ -63,6 +63,22 @@
   animation: pawnFloat 1.4s ease-in-out infinite;
 }
 
+/* Janelas de ajuda e confirmação */
+.app-dialog {
+  padding: 0;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+  color: #1c1b1a;
+  background: #fff;
+  border: 1.5px solid #1c1b1a;
+  border-radius: 6px;
+}
+
+.app-dialog::backdrop {
+  background: rgb(28 27 26 / 55%);
+}
+
 /* Mesa em 3D */
 .board-3d {
   height: min(78vh, 900px);
@@ -97,7 +113,7 @@
     padding: 4px 8px;
   }
 
-  header:has(~ .match-3d) p {
+  header:has(~ .match-3d) .brand-text {
     display: none;
   }
 

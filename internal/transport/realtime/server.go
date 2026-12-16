@@ -79,6 +79,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/matches/{id}", s.handleGetMatch)
 	mux.HandleFunc("POST /api/matches/{id}/join", s.requireUser(s.handleJoinMatch))
 	mux.HandleFunc("POST /api/matches/{id}/start", s.requireUser(s.handleStartMatch))
+	mux.HandleFunc("POST /api/matches/{id}/leave", s.requireUser(s.handleLeaveMatch))
 	mux.HandleFunc("POST /api/matches/{id}/commands", s.requireUser(s.handlePostCommand))
 	mux.HandleFunc("GET /api/matches/{id}/ledger", s.handleGetLedger)
 	mux.HandleFunc("GET /api/matches/{id}/events", s.handleGetEvents)
@@ -478,6 +479,11 @@ func (s *Server) handleBoardCatalog(w http.ResponseWriter, _ *http.Request) {
 			"unmortgage_interest":      board.UnmortgageInterestPercent,
 			"improvement_multipliers":  board.ImprovementMultipliers,
 			"collective_win_net_worth": board.CollectiveWinNetWorth.ToDollarsFloat(),
+			"poorhouse_relief_aid":     board.PoorhouseReliefAid.ToDollarsFloat(),
+			"mother_earth_wage_boost":  board.MotherEarthWageBoost.ToDollarsFloat(),
+			"nationalize_railroads":    board.NationalizeRailroadsThreshold.ToDollarsFloat(),
+			"nationalize_utilities":    board.NationalizeUtilitiesThreshold.ToDollarsFloat(),
+			"nationalize_sectors":      board.NationalizeSectorsThreshold.ToDollarsFloat(),
 		},
 	})
 }
@@ -603,6 +609,15 @@ func (s *Server) handleStartMatch(w http.ResponseWriter, r *http.Request, user *
 		"match":  m,
 		"events": res.Events,
 	})
+}
+
+func (s *Server) handleLeaveMatch(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
+	m, err := s.actors.LeaveMatch(r.Context(), r.PathValue("id"), user.ID)
+	if err != nil {
+		writeActorErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"match": m})
 }
 
 func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {

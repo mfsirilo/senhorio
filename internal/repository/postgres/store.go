@@ -195,6 +195,7 @@ func insertPlayerTx(ctx context.Context, tx pgx.Tx, p *engine.Player) error {
 		) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9,$10,$11,$12)
 		ON CONFLICT (id) DO UPDATE SET
 			user_id = EXCLUDED.user_id,
+			turn_order = EXCLUDED.turn_order,
 			balance = EXCLUDED.balance,
 			position = EXCLUDED.position,
 			status = EXCLUDED.status,
@@ -626,6 +627,14 @@ func saveMatchTx(
 		return err
 	}
 
+	// Quem saiu da sala de espera é removido antes, para liberar o turn_order dos demais
+	seated := make([]string, 0, len(m.Players))
+	for _, p := range m.Players {
+		seated = append(seated, p.ID)
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM match_players WHERE match_id = $1 AND NOT (id = ANY($2::uuid[]))`, m.ID, seated); err != nil {
+		return err
+	}
 	for _, p := range m.Players {
 		if err := insertPlayerTx(ctx, tx, p); err != nil {
 			return err

@@ -361,3 +361,53 @@ func TestOnlySeatOwnerCanPlay(t *testing.T) {
 		t.Fatalf("local guest command: got %d, want 400", got)
 	}
 }
+
+func TestLeaveAndResign(t *testing.T) {
+	store := memory.NewStore()
+	srv := realtime.NewServer(store, actor.NewManager(store, engine.NewEngine(nil)), "")
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	ada, bob, eve := registerUser(t, ts.URL, "Ada"), registerUser(t, ts.URL, "Bob"), registerUser(t, ts.URL, "Eve")
+	type matchOut struct {
+		Match  engine.MatchState `json:"match"`
+		Player engine.Player     `json:"player"`
+	}
+	queue := func(token string) (out matchOut) {
+		t.Helper()
+		if got := postJSON(t, ts.URL+"/api/matchmaking/join", token, map[string]any{"game_mode": "MONOPOLIST"}, &out); got != http.StatusOK {
+			t.Fatalf("queue: %d", got)
+		}
+		return out
+	}
+
+	// Everybody leaves: the room closes and the next search opens another one
+	first := queue(ada).Match.ID
+	if got := postJSON(t, ts.URL+"/api/matches/"+first+"/leave", eve, nil, nil); got != http.StatusForbidden {
+		t.Fatalf("outsider leave: got %d, want 403", got)
+	}
+	if got := postJSON(t, ts.URL+"/api/matches/"+first+"/leave", ada, nil, nil); got != http.StatusOK {
+		t.Fatalf("leave: %d", got)
+	}
+	adaSeat := queue(ada)
+	if adaSeat.Match.ID == first {
+		t.Fatal("matchmaking reused a closed room")
+	}
+	bobSeat := queue(bob)
+	base := ts.URL + "/api/matches/" + adaSeat.Match.ID
+	if got := postJSON(t, base+"/start", ada, nil, nil); got != http.StatusOK {
+		t.Fatalf("start: %d", got)
+	}
+
+	if got := postJSON(t, base+"/leave", bob, nil, nil); got != http.StatusBadRequest {
+		t.Fatalf("leave after start: got %d, want 400", got)
+	}
+	resign := engine.Command{Type: engine.CmdResign, PlayerID: bobSeat.Player.ID}
+	if got := postJSON(t, base+"/commands", ada, resign, nil); got != http.StatusForbidden {
+		t.Fatalf("resigning for someone else: got %d, want 403", got)
+	}
+	var out matchOut
+	if got := postJSON(t, base+"/commands", bob, resign, &out); got != http.StatusOK || out.Match.Status != engine.StatusFinished {
+		t.Fatalf("resign: got %d status %s", got, out.Match.Status)
+	}
+}

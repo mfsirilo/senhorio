@@ -41,7 +41,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
       }
       if (mResp.ok) {
         const mData = await mResp.json();
-        setRecentMatches(mData.matches || []);
+        // Sala em que todos saíram antes de começar não interessa a ninguém
+        setRecentMatches((mData.matches || []).filter((m: MatchSummary) => m.players_count > 0));
       }
     } catch {
       // ignore transient error
@@ -124,6 +125,26 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
       } else {
         setError(data?.error || 'Mínimo de 2 jogadores para iniciar');
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLeaveQueue = async () => {
+    if (!queuedMatch) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const resp = await apiPost(`/api/matches/${queuedMatch.id}/leave`);
+      if (resp.ok) {
+        setQueuedMatch(null);
+        setQueuedPlayerId(undefined);
+      } else {
+        const data = await resp.json();
+        setError(data?.error || 'Não foi possível sair da fila');
+      }
+    } catch (err) {
+      setError(String(err));
     } finally {
       setBusy(false);
     }
@@ -499,6 +520,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
                       className="inline-flex items-center gap-1 px-gutter-sm py-1 bg-light-surface-container-lowest border border-light-outline rounded-sm font-label text-label-md hover:border-light-on-surface"
                     >
                       <span>Abrir Sala</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleLeaveQueue}
+                      className="inline-flex items-center gap-1 px-gutter-sm py-1 text-light-error border border-light-error rounded-sm font-label text-label-md hover:bg-light-error-container"
+                    >
+                      <span>Sair da fila</span>
                     </button>
                   </div>
                 )}

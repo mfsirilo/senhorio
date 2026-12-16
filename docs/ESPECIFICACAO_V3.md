@@ -152,6 +152,14 @@ Fonte da verdade: `internal/domain/board/catalog.go`. Ao alterar o catálogo, at
   * Primeiro, o jogador deve vender benfeitorias (pela metade do custo) ou hipotecar ativos (`50%` do valor de compra).
   * Se ainda assim não cobrir a dívida:
     * **Modo `MONOPOLIST`:** O jogador é declarado **`BANKRUPT`** e eliminado. O último jogador solvente vence.
+
+#### Desistência (`CMD_RESIGN`)
+
+* Aceita a qualquer momento da partida, mesmo fora da vez ou durante um leilão. O jogador passa a `RESIGNED`: pode assistir, mas não volta a jogar.
+* Propriedades e concessões voltam ao Banco sem benfeitorias nem hipoteca. O saldo vai para o Tesouro Público (`ANTI_MONOPOLIST`) ou para o Banco (`MONOPOLIST`); saldo negativo é assumido pelo Banco.
+* Se era dele o maior lance do leilão, o lance é cancelado e todos podem disputar de novo. Se era a vez dele, ela passa adiante (quando há leilão, só depois que ele fecha).
+* Restando um jogador, a partida termina: no `MONOPOLIST` ele vence; no `ANTI_MONOPOLIST` a mesa é encerrada sem vencedor.
+* Antes do início não há desistência: `POST /api/matches/{id}/leave` libera todos os assentos da conta, e a sala vazia é fechada.
     * **Modo `ANTI_MONOPOLIST`:** O jogador é enviado para o **Apoio Social (`IN_POORHOUSE` — Casa 20)**, onde fica isento de taxas e recebe auxílio mínimo do Tesouro Público até acumular saldo para voltar a produzir.
 
 ### 4.4. Gatilhos de Estatização e Vitória Coletiva (`ANTI_MONOPOLIST`)
@@ -192,7 +200,7 @@ Ao final de cada rodada completa, o servidor avalia o saldo acumulado no `Public
 2. **Fases do Turno (`TurnPhase`):**
    * `AWAITING_ROLL` $\rightarrow$ `RESOLVING_MOVEMENT` $\rightarrow$ `AWAITING_DECISION` (compra, trabalho em setor ou aposta na especulação) $\rightarrow$ `AUCTION_IN_PROGRESS` (se recusar compra) $\rightarrow$ `DEBT_RESOLUTION` (se saldo negativo) $\rightarrow$ `MANAGEMENT_PHASE` (construção/hipoteca) $\rightarrow$ `END_OF_ROUND_HOOKS` (estatizações do Tesouro).
 3. **Contratos WebSocket:**
-   * *Comandos de Entrada:* `CMD_ROLL_DICE`, `CMD_WORK_SECTOR`, `CMD_SPECULATE_BET`, `CMD_BUY_ASSET`, `CMD_DECLINE_ASSET`, `CMD_PLACE_BID`, `CMD_BUILD_IMPROVEMENT`, `CMD_MORTGAGE_ASSET`, `CMD_PAY_BAIL`, `CMD_END_TURN`, `CMD_BUY_SECTOR`, `CMD_PASS_AUCTION`, `CMD_SELL_IMPROVEMENT`, `CMD_UNMORTGAGE_ASSET`, `CMD_USE_JAIL_CARD`, `CMD_RESOLVE_INSOLVENCY`.
+   * *Comandos de Entrada:* `CMD_ROLL_DICE`, `CMD_WORK_SECTOR`, `CMD_SPECULATE_BET`, `CMD_BUY_ASSET`, `CMD_DECLINE_ASSET`, `CMD_PLACE_BID`, `CMD_BUILD_IMPROVEMENT`, `CMD_MORTGAGE_ASSET`, `CMD_PAY_BAIL`, `CMD_END_TURN`, `CMD_BUY_SECTOR`, `CMD_PASS_AUCTION`, `CMD_SELL_IMPROVEMENT`, `CMD_UNMORTGAGE_ASSET`, `CMD_USE_JAIL_CARD`, `CMD_RESOLVE_INSOLVENCY`, `CMD_RESIGN`.
    * *Eventos de Saída:* `EVT_DICE_ROLLED`, `EVT_LABOR_COMPLETED`, `EVT_RENT_SPLIT_PAID`, `EVT_SENT_TO_POORHOUSE`, `EVT_SENT_TO_JAIL`, `EVT_TREASURY_NATIONALIZATION`, `EVT_CARD_DRAWN`, `EVT_GAME_OVER`.
 4. **Autorização:**
    * Criar, entrar, iniciar e jogar exigem sessão (`Authorization: Bearer <token>`). No WebSocket, o cliente envia `{"type":"AUTH","token":"..."}` logo após conectar; sem isso, só assiste.

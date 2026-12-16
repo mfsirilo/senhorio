@@ -10,7 +10,7 @@ export type TurnPhase =
   | 'END_OF_ROUND_HOOKS'
   | 'GAME_OVER';
 
-export type PlayerStatus = 'ACTIVE' | 'IN_JAIL' | 'IN_POORHOUSE' | 'BANKRUPT';
+export type PlayerStatus = 'ACTIVE' | 'IN_JAIL' | 'IN_POORHOUSE' | 'BANKRUPT' | 'RESIGNED';
 
 export type SectorID =
   | 'SECTOR_TIMBERLAND'
@@ -78,6 +78,11 @@ export interface BoardCatalog {
     unmortgage_interest: number;
     improvement_multipliers: number[];
     collective_win_net_worth: number;
+    poorhouse_relief_aid: number;
+    mother_earth_wage_boost: number;
+    nationalize_railroads: number;
+    nationalize_utilities: number;
+    nationalize_sectors: number;
   };
 }
 
@@ -116,6 +121,11 @@ export interface Player {
   consecutive_doubles: number;
   skip_next_turn: boolean;
   inventory: InventoryItem[];
+}
+
+/** Fora da disputa: faliu ou desistiu. */
+export function isOut(p: Player): boolean {
+  return p.status === 'BANKRUPT' || p.status === 'RESIGNED';
 }
 
 export interface AssetState {

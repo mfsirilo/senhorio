@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { BoardCatalog, BoardNodeSpec, DiceRoll, formatDollars, LaborSectorSpec, MatchState } from '../types';
+import { BoardCatalog, BoardNodeSpec, DiceRoll, formatDollars, isOut, LaborSectorSpec, MatchState } from '../types';
 import { buildingMaterial, dieMaterials, sectorTexture, textSprite, tileTexture } from './textures';
 
 const HALF = 5.2; // centro das casas até o centro do tabuleiro
@@ -362,6 +362,12 @@ export class BoardScene {
 
   private async syncPawns(match: MatchState, animate: boolean): Promise<boolean> {
     let moved = false;
+    for (const [id, pawn] of this.pawns) {
+      // Quem saiu da sala antes do início não faz mais parte da partida
+      if (match.players.some((p) => p.id === id)) continue;
+      this.scene.remove(pawn.group);
+      this.pawns.delete(id);
+    }
     for (const p of match.players) {
       let pawn = this.pawns.get(p.id);
       if (!pawn) {
@@ -369,7 +375,7 @@ export class BoardScene {
         this.pawns.set(p.id, pawn);
         this.scene.add(pawn.group);
       }
-      pawn.group.visible = p.status !== 'BANKRUPT';
+      pawn.group.visible = !isOut(p);
       if (pawn.position !== p.position) {
         // Mudança que não veio dos dados: prisão, carta, apoio social
         if (animate) {

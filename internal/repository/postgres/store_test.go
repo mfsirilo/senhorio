@@ -93,4 +93,33 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 	if err != nil || len(evs) < 2 {
 		t.Fatalf("expected >= 2 events in PostgreSQL, got len=%d err=%v", len(evs), err)
 	}
+
+	// Resignation is accepted by the status constraint and survives a reload
+	if _, _, err := store.UpdateMatchAtomic(ctx, m.ID, func(st *engine.MatchState) (engine.TransitionResult, error) {
+		return eng.Execute(st, engine.Command{Type: engine.CmdResign, PlayerID: p1.ID})
+	}); err != nil {
+		t.Fatalf("resign: %v", err)
+	}
+	reloaded, err = store.GetMatch(ctx, m.ID)
+	if err != nil || reloaded.FindPlayer(p1.ID).Status != engine.PlayerResigned || reloaded.Status != engine.StatusFinished {
+		t.Fatalf("resignation not persisted: %+v err=%v", reloaded, err)
+	}
+
+	// Leaving a waiting room deletes the seat and renumbers the others
+	room := engine.NewMatch("Sala de espera", engine.ModeMonopolist, nil)
+	_, t1, _ := room.AddPlayerForUser(user.ID, "Elizabeth", "")
+	_, t2, _ := room.AddPlayer("Henry")
+	_, t3, _ := room.AddPlayer("Ada")
+	if err := store.CreateMatch(ctx, room, []ledger.Transaction{t1, t2, t3}); err != nil {
+		t.Fatalf("CreateMatch: %v", err)
+	}
+	if _, _, err := store.UpdateMatchAtomic(ctx, room.ID, func(st *engine.MatchState) (engine.TransitionResult, error) {
+		return st.RemoveUser(user.ID)
+	}); err != nil {
+		t.Fatalf("leave: %v", err)
+	}
+	reloaded, err = store.GetMatch(ctx, room.ID)
+	if err != nil || len(reloaded.Players) != 2 || reloaded.Players[0].UserName != "Henry" || reloaded.Players[0].TurnOrder != 1 || reloaded.Players[1].TurnOrder != 2 {
+		t.Fatalf("seats after leave: %+v err=%v", reloaded, err)
+	}
 }

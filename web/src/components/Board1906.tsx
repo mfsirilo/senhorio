@@ -4,6 +4,7 @@ import {
   BoardNodeSpec,
   formatMoneyCents,
   GameCommand,
+  isOut,
   LaborSectorSpec,
   MatchState,
   Player,
@@ -206,7 +207,7 @@ export const Board1906: React.FC<Board1906Props> = ({
             ? match.players.find((p) => p.id === asset.owner_player_id)
             : null;
           const playersHere = match.players.filter(
-            (p) => p.position === node.index && p.status !== 'BANKRUPT'
+            (p) => p.position === node.index && !isOut(p)
           );
           const hasCurrentTurn =
             match.status === 'IN_PROGRESS' &&

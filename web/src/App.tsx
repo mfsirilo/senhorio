@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ActionPanel } from './components/ActionPanel';
 import { AuthView } from './components/AuthView';
 import { Board1906 } from './components/Board1906';
+import { HelpDialog } from './components/HelpDialog';
 import { LobbyView } from './components/LobbyView';
 import { SyncView } from './components/SyncView';
 import { useMatchSocket } from './hooks/useMatchSocket';
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
     setBoardModeState(mode);
   };
   const [copiedLink, setCopiedLink] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const { match, setMatch, events, connected, lastError, setLastError, lastDice, lastCard, sendCommand } =
     useMatchSocket(currentUser ? activeMatchId : null);
@@ -136,6 +138,17 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleLeaveRoom = async () => {
+    if (!activeMatchId) return;
+    const resp = await apiPost(`/api/matches/${activeMatchId}/leave`);
+    if (resp.ok) {
+      selectMatch(null);
+    } else {
+      const data = await resp.json().catch(() => null);
+      setLastError(data?.error || 'Não foi possível sair da mesa');
+    }
+  };
+
   const actingPlayer = match ? resolveActingPlayer(match, controlPlayerId, currentUser?.id) : null;
 
   const isAuthScreen = !currentUser;
@@ -152,7 +165,7 @@ export const App: React.FC = () => {
             >
               <span className="material-symbols-outlined text-[20px]">hub</span>
             </div>
-            <div>
+            <div className="brand-text">
               <div className="flex items-center gap-gutter-sm">
                 <span className="font-headline text-title-lg text-light-on-surface tracking-tight">
                   O JOGO DO SENHORIO
@@ -179,6 +192,19 @@ export const App: React.FC = () => {
                 <span className="w-2 h-2 rounded-full bg-light-secondary" aria-hidden="true" />
                 <span className="font-label text-label-md">SERVIDOR ONLINE</span>
               </span>
+            )}
+
+            {currentUser && catalog && (
+              <button
+                type="button"
+                onClick={() => setHelpOpen(true)}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-secondary text-light-on-secondary border-[1.5px] border-light-on-surface rounded hover:opacity-90 font-label text-label-md"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  help
+                </span>
+                <span>Ajuda</span>
+              </button>
             )}
 
             {currentUser && !activeMatchId && (
@@ -347,9 +373,20 @@ export const App: React.FC = () => {
             onSendCommand={sendCommand}
             onStartMatch={handleStartMatch}
             onJoinPlayer={handleJoinPlayer}
+            onLeaveRoom={handleLeaveRoom}
             currentUserHandle={currentUser.handle}
           />
         </main>
+      )}
+
+      {helpOpen && catalog && (
+        <HelpDialog
+          catalog={catalog}
+          match={activeMatchId ? match : null}
+          actingPlayer={actingPlayer}
+          currentUserId={currentUser?.id}
+          onClose={() => setHelpOpen(false)}
+        />
       )}
     </div>
   );

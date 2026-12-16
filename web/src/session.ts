@@ -1,4 +1,4 @@
-import { MatchState, Player, UserAccount } from './types';
+import { isOut, MatchState, Player, UserAccount } from './types';
 
 const TOKEN_KEY = 'senhorio_auth_token';
 const USER_KEY = 'senhorio_auth_user';
@@ -40,14 +40,15 @@ export function apiPost(path: string, body?: unknown): Promise<Response> {
 
 /**
  * Peão que esta conta está operando agora. Em 'AUTO' segue o turno enquanto ele for de um
- * peão da conta; senão, fica no primeiro peão dela. Retorna null para quem só assiste.
+ * peão da conta; senão, fica no primeiro peão dela. Retorna null para quem só assiste,
+ * inclusive quem faliu ou desistiu.
  */
 export function resolveActingPlayer(
   match: MatchState,
   controlPlayerId: string,
   userId: string | undefined
 ): Player | null {
-  const mine = match.players.filter((p) => userId && p.user_id === userId);
+  const mine = match.players.filter((p) => userId && p.user_id === userId && !isOut(p));
   return (
     mine.find((p) => p.id === controlPlayerId) ||
     mine.find((p) => p.turn_order === match.current_player_order) ||

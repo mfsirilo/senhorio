@@ -200,6 +200,15 @@ func (m *Manager) StartMatch(ctx context.Context, matchID string, userID string)
 	})
 }
 
+// LeaveMatch frees every seat held by the account in a match that has not started yet.
+func (m *Manager) LeaveMatch(ctx context.Context, matchID string, userID string) (*engine.MatchState, error) {
+	act := m.GetActor(matchID)
+	st, _, err := act.Submit(ctx, func(state *engine.MatchState) (engine.TransitionResult, error) {
+		return state.RemoveUser(userID)
+	})
+	return st, err
+}
+
 // DispatchCommand executes a command only if the account userID controls cmd.PlayerID.
 func (m *Manager) DispatchCommand(ctx context.Context, matchID string, userID string, cmd engine.Command) (*engine.MatchState, engine.TransitionResult, error) {
 	act := m.GetActor(matchID)
