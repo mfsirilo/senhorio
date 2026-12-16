@@ -1,15 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BoardScene } from '../three/BoardScene';
-import { ActionCardDraw, BoardCatalog, DiceRoll, LaborSectorSpec, MatchState } from '../types';
+import { ActionCardDraw, BoardCatalog, DiceRoll, GameCommand, LaborSectorSpec, MatchState, Player } from '../types';
+import { pendingPurchase, PropertyCard } from './PropertyCard';
 
 interface Board3DProps {
   catalog: BoardCatalog;
   match: MatchState;
+  actingPlayer: Player | null;
   selectedNodeIndex: number | null;
   lastDice: DiceRoll | null;
   lastCard: ActionCardDraw | null;
   onSelectNode: (index: number) => void;
   onSelectSector: (sector: LaborSectorSpec) => void;
+  onSendCommand: (cmd: GameCommand) => void;
   onUnsupported: () => void;
 }
 
@@ -21,8 +24,17 @@ const Board3D: React.FC<Board3DProps> = (props) => {
   propsRef.current = props;
 
   const [follow, setFollow] = useState(true);
+  const [dragMode, setDragMode] = useState<'rotate' | 'move'>('rotate');
   const [shownCard, setShownCard] = useState<ActionCardDraw | null>(null);
   const seenCard = useRef(lastCard);
+
+  // Casa em que o peão já chegou na tela; a carta da propriedade espera a animação
+  const pendingIndex = match.pending_asset_index || 0;
+  const [arrivedAt, setArrivedAt] = useState(pendingIndex);
+  useEffect(() => {
+    if (!pendingIndex) setArrivedAt(0);
+  }, [pendingIndex]);
+  const purchase = arrivedAt === pendingIndex ? pendingPurchase(catalog, match, props.actingPlayer) : null;
 
   useEffect(() => {
     let scene: BoardScene;
@@ -30,7 +42,9 @@ const Board3D: React.FC<Board3DProps> = (props) => {
       scene = new BoardScene(hostRef.current!, catalog, propsRef.current.lastDice, {
         onSelectNode: (i) => propsRef.current.onSelectNode(i),
         onSelectSector: (s) => propsRef.current.onSelectSector(s),
-        onSettled: () => {
+        onSettled: (shown) => {
+          // A partida pode já estar adiante do que a animação mostrou
+          setArrivedAt(shown.pending_asset_index || 0);
           // A carta só aparece depois que o peão chega na casa
           const card = propsRef.current.lastCard;
           if (card && card !== seenCard.current) {
@@ -60,6 +74,10 @@ const Board3D: React.FC<Board3DProps> = (props) => {
   }, [follow]);
 
   useEffect(() => {
+    sceneRef.current?.setDragMode(dragMode);
+  }, [dragMode, catalog, match.id]);
+
+  useEffect(() => {
     if (!shownCard) return;
     const timer = window.setTimeout(() => setShownCard(null), 7000);
     return () => window.clearTimeout(timer);
@@ -75,7 +93,7 @@ const Board3D: React.FC<Board3DProps> = (props) => {
     >
       <div ref={hostRef} className="absolute inset-0" />
 
-      <div className="absolute left-2 top-2 flex gap-1.5">
+      <div className="absolute left-2 top-2 flex flex-wrap gap-1.5">
         <button type="button" className={buttonClass} onClick={() => sceneRef.current?.resetCamera()}>
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
             zoom_out_map
@@ -88,7 +106,41 @@ const Board3D: React.FC<Board3DProps> = (props) => {
           </span>
           {follow ? 'Câmera segue' : 'Câmera livre'}
         </button>
+        <div role="group" aria-label="Ao arrastar o tabuleiro" className="flex">
+          {(['rotate', 'move'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={dragMode === mode}
+              onClick={() => setDragMode(mode)}
+              className={`inline-flex items-center gap-1 px-2 py-1 border-[1.5px] border-light-on-surface font-label text-label-md ${
+                mode === 'rotate' ? 'rounded-l border-r-0' : 'rounded-r'
+              } ${
+                dragMode === mode
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-lowest/95 text-light-on-surface hover:bg-light-surface-container'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                {mode === 'rotate' ? '360' : 'drag_pan'}
+              </span>
+              {mode === 'rotate' ? 'Girar' : 'Mover'}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {purchase && props.actingPlayer && (
+        <PropertyCard
+          key={`${match.current_turn}-${purchase.index}-${match.current_player_order}`}
+          catalog={catalog}
+          match={match}
+          node={purchase}
+          me={props.actingPlayer}
+          onSendCommand={props.onSendCommand}
+          onCover={(px) => sceneRef.current?.setCoveredRight(px)}
+        />
+      )}
 
       {shownCard && (
         <button

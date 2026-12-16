@@ -127,6 +127,8 @@ Cartão elevado centralizado exibido durante a carga inicial da partida:
 2. **Painel de Leilão Público (`AUCTION_IN_PROGRESS`):** Lances rápidos `+$5`, `+$10`, `Passar` ou valor customizado, para os peões da própria conta.
 3. **Ações do Turno (`SUA_VEZ` / `AGUARDANDO`):** Botões contextuais para `Lançar Dados`, `Fiança ($50)`, `Habeas Corpus`, `Comprar Ativo`, `Abrir Leilão`, `Trabalhar`, `Adquirir Concessão`, `Operar $10 na Bolsa Cripto`, `Solicitar Apoio Social / Declarar Falência` e `Encerrar Turno`.
    * **Sair da partida:** `Desistir da partida` fica no fim do cartão de Participantes e pede confirmação; na sala de espera, o botão é `Sair da mesa` e, na fila, `Sair da fila`.
+   * **Câmera 3D:** `Girar` e `Mover` escolhem o que o arraste faz; o botão direito faz o contrário e as setas do teclado também movem.
+   * **Carta da propriedade:** ao parar em algo à venda, quem decide vê uma carta com aluguéis, vantagens, desvantagens e os botões `Comprar` e `Abrir leilão`. Os textos ficam em `web/src/property.ts` e seguem as regras de cada modo: ao mudar aluguel ou tarifa no motor, atualize-os.
    * **Jogador virtual:** `+ Jogador Virtual` na fila e na sala de espera; o ✕ ao lado do nome remove antes do início.
    * **Encerramento automático:** quando o servidor informa `turn_idle`, uma contagem de 5 s encerra o turno. `Esperar` cancela, e uma janela aberta pausa.
    * **Celular em pé (3D):** `Girar e usar tela cheia` maximiza e trava a tela deitada. No iPhone, que não permite isso a páginas, aparece a orientação de adicionar à Tela de Início.

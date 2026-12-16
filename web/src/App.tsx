@@ -355,6 +355,8 @@ export const App: React.FC = () => {
                 <Board3D
                   catalog={catalog}
                   match={match}
+                  actingPlayer={actingPlayer}
+                  onSendCommand={sendCommand}
                   selectedNodeIndex={selectedNodeIndex}
                   lastDice={lastDice}
                   lastCard={lastCard}

@@ -358,6 +358,15 @@ export function helpTopics(catalog: BoardCatalog, mode: GameMode | null): HelpTo
       ],
     },
     {
+      section: 'Tabuleiro 3D',
+      question: 'Como movimento a câmera?',
+      answer: [
+        'Escolha "Girar" ou "Mover" no alto do tabuleiro e arraste. Para aproximar, use a roda do mouse ou dois dedos em pinça.',
+        'No computador, o botão direito do mouse faz o contrário do esquerdo, e as setas do teclado movem depois de clicar no tabuleiro. No celular, dois dedos também movem.',
+        '"Ver tudo" volta à visão inicial. Com "Câmera segue" ligado, a câmera acompanha o peão a cada jogada.',
+      ],
+    },
+    {
       section: 'Jogador virtual',
       question: 'Como jogo contra o computador?',
       answer: [

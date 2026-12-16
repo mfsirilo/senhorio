@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { CenterCore } from './CenterCore';
 import { PawnPiece } from './PawnPiece';
+import { pendingPurchase, PropertyCard } from './PropertyCard';
 
 interface Board1906Props {
   catalog: BoardCatalog;
@@ -194,10 +195,12 @@ export const Board1906: React.FC<Board1906Props> = ({
     );
   };
 
+  const purchase = pendingPurchase(catalog, match, actingPlayer);
+
   return (
     <section
       aria-label="Tabuleiro 11 por 11"
-      className="w-full max-w-[960px] mx-auto bg-light-surface-container-lowest border-2 border-light-on-surface rounded-md p-1.5 shadow-[0_3px_0_#1C1B1A]"
+      className="relative w-full max-w-[960px] mx-auto bg-light-surface-container-lowest border-2 border-light-on-surface rounded-md p-1.5 shadow-[0_3px_0_#1C1B1A]"
     >
       <div className="board-grid gap-0.5 bg-light-on-surface p-0.5 rounded-sm">
         {catalog.nodes.map((node) => {
@@ -433,6 +436,16 @@ export const Board1906: React.FC<Board1906Props> = ({
           onSendCommand={onSendCommand}
         />
       </div>
+      {purchase && actingPlayer && (
+        <PropertyCard
+          key={`${match.current_turn}-${purchase.index}-${match.current_player_order}`}
+          catalog={catalog}
+          match={match}
+          node={purchase}
+          me={actingPlayer}
+          onSendCommand={onSendCommand}
+        />
+      )}
     </section>
   );
 };

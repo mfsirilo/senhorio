@@ -47,26 +47,26 @@ export function tileTexture(node: BoardNodeSpec): THREE.CanvasTexture {
     ctx.fillRect(0, 84, w, 5);
   }
 
-  ctx.fillStyle = INK;
-  ctx.font = '600 38px Outfit, sans-serif';
-  const lines = wrap(ctx, node.name_pt, w - 20);
-  const top = lot ? 170 : 62;
-  lines.forEach((l, i) => ctx.fillText(l, w / 2, top + i * 42, w - 16));
-
+  // O peão para no meio da casa: preço e nome ficam embaixo dele, sempre à vista
   if (node.icon && !lot) {
     ctx.fillStyle = node.color_hex === '#FDF9F6' ? '#9B2F00' : node.color_hex;
     ctx.font = '400 110px "Material Symbols Outlined"';
-    ctx.fillText(node.icon, w / 2, Math.max(205, top + lines.length * 42 + 48));
+    ctx.fillText(node.icon, w / 2, 112);
   }
+
+  ctx.fillStyle = INK;
+  ctx.font = '600 40px Outfit, sans-serif';
+  const lines = wrap(ctx, node.name_pt, w - 16);
+  const top = 328 - (lines.length - 1) * 42;
+  lines.forEach((l, i) => ctx.fillText(l, w / 2, top + i * 42, w - 12));
 
   const price = node.purchasable
     ? formatMoneyCents(node.purchase_price)
     : node.base_rent_or_fee > 0 && !corner
     ? `Taxa ${formatMoneyCents(node.base_rent_or_fee)}`
     : '';
-  ctx.fillStyle = INK;
   ctx.font = '700 36px "Space Mono", monospace';
-  if (price) ctx.fillText(price, w / 2, h - 36, w - 16);
+  if (price) ctx.fillText(price, w / 2, top - 46, w - 16);
   return toTexture(el);
 }
 

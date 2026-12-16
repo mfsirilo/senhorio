@@ -11,7 +11,7 @@ interface Callbacks {
   onSelectNode: (index: number) => void;
   onSelectSector: (sector: LaborSectorSpec) => void;
   /** Chamado quando a animação do lançamento e do movimento termina. */
-  onSettled: () => void;
+  onSettled: (shown: MatchState) => void;
 }
 
 interface Pawn {
@@ -68,6 +68,8 @@ export class BoardScene {
   private frame = 0;
   private disposed = false;
   private dirty = true;
+  private coveredRight = 0; // faixa da direita coberta pela carta da propriedade, em pixels
+  private heldClose = false; // câmera parada na casa enquanto alguém decide a compra
   private tweens = new Set<{ start: number; ms: number; fn: (t: number) => void; done: () => void }>();
 
   private tiles = new Map<number, THREE.Mesh>();
@@ -114,11 +116,25 @@ export class BoardScene {
     this.scene.add(sun);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enablePan = false;
+    this.controls.screenSpacePanning = false; // desliza rente ao tabuleiro
+    this.renderer.domElement.tabIndex = 0;
+    this.controls.listenToKeyEvents(this.renderer.domElement); // setas do teclado
+    this.controls.keyPanSpeed = 24;
+    this.setDragMode('rotate');
     this.controls.minDistance = 4;
     this.controls.maxDistance = 30;
     this.controls.maxPolarAngle = 1.35;
-    this.controls.addEventListener('change', this.invalidate);
+    this.controls.addEventListener('change', () => {
+      // Não deixa a câmera se perder fora do tabuleiro
+      const t = this.controls.target;
+      const dx = THREE.MathUtils.clamp(t.x, -HALF, HALF) - t.x;
+      const dz = THREE.MathUtils.clamp(t.z, -HALF, HALF) - t.z;
+      t.x += dx;
+      t.z += dz;
+      this.camera.position.x += dx;
+      this.camera.position.z += dz;
+      this.invalidate();
+    });
 
     this.turnRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.24, 0.035, 8, 32).rotateX(Math.PI / 2),
@@ -344,8 +360,11 @@ export class BoardScene {
       this.syncAssets(match, animate);
       this.syncVault(match);
       this.invalidate();
-      if (fresh || moved) this.cb.onSettled();
-      if (moved && animate) {
+      if (fresh || moved) this.cb.onSettled(match);
+      const deciding = Boolean(match.pending_asset_index);
+      const release = this.heldClose && !deciding;
+      this.heldClose = deciding && (this.heldClose || (moved && animate));
+      if (((moved && animate) || release) && !deciding) {
         if (this.jobs.length === 0) await this.wait(1100);
         if (this.jobs.length === 0) await this.moveCamera(this.overview(), 900);
       }
@@ -398,7 +417,7 @@ export class BoardScene {
 
   private slot(index: number, order: number, count: number): THREE.Vector3 {
     const { x, z, rot } = tilePlacement(index);
-    const local = count === 1 ? [0, 0.12] : [((order % 3) - 1) * 0.28, order < 3 ? -0.05 : 0.32];
+    const local = count === 1 ? [0, -0.12] : [((order % 3) - 1) * 0.28, order < 3 ? -0.2 : 0.08];
     return new THREE.Vector3(local[0], 0, local[1])
       .applyAxisAngle(new THREE.Vector3(0, 1, 0), rot)
       .add(new THREE.Vector3(x, TILE_TOP, z));
@@ -606,6 +625,15 @@ export class BoardScene {
     };
   }
 
+  /** O que arrastar com um dedo ou com o botão esquerdo faz. O botão direito faz o contrário. */
+  setDragMode(mode: 'rotate' | 'move') {
+    const move = mode === 'move';
+    this.controls.mouseButtons.LEFT = move ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.mouseButtons.RIGHT = move ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    this.controls.touches.ONE = move ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    this.controls.touches.TWO = move ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN;
+  }
+
   resetCamera() {
     void this.moveCamera(this.overview(), 600, true);
   }
@@ -662,12 +690,25 @@ export class BoardScene {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    // Centraliza a cena na parte que a carta deixa livre; em tela estreita a carta cobre tudo e não há o que deslocar
+    if (this.coveredRight && w - this.coveredRight > 300) {
+      this.camera.setViewOffset(w, h, this.coveredRight / 2, 0, w, h);
+    } else {
+      this.camera.clearViewOffset();
+    }
     this.camera.updateProjectionMatrix();
     this.invalidate();
   };
 
+  setCoveredRight(px: number) {
+    if (px === this.coveredRight) return;
+    this.coveredRight = px;
+    this.resize();
+  }
+
   private onDown = (e: PointerEvent) => {
     this.downAt = { x: e.clientX, y: e.clientY };
+    this.renderer.domElement.focus({ preventScroll: true });
   };
 
   private onUp = (e: PointerEvent) => {

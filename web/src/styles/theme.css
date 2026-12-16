@@ -79,6 +79,28 @@
   background: rgb(28 27 26 / 55%);
 }
 
+/* Carta da propriedade: em tabuleiro baixo e largo (celular deitado) vira duas colunas */
+.property-card {
+  width: min(100%, 380px);
+}
+
+.property-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .property-card {
+    width: min(100%, 540px);
+  }
+
+  .property-card-body {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+  }
+}
+
 /* Mesa em 3D */
 .board-3d {
   height: min(78vh, 900px);
