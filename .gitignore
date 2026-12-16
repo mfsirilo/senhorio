@@ -1,0 +1,8 @@
+bin/
+senhorio-server
+web/node_modules/
+web/dist/
+*.log
+.env
+*.tsbuildinfo
+CLAUDE.local.md

@@ -1,0 +1,318 @@
+import React, { useEffect, useState } from 'react';
+import { ActionPanel } from './components/ActionPanel';
+import { AuthView } from './components/AuthView';
+import { Board1906 } from './components/Board1906';
+import { LobbyView } from './components/LobbyView';
+import { SyncView } from './components/SyncView';
+import { useMatchSocket } from './hooks/useMatchSocket';
+import { BoardCatalog, LaborSectorSpec, UserAccount } from './types';
+
+const STORAGE_TOKEN_KEY = 'senhorio_auth_token';
+const STORAGE_USER_KEY = 'senhorio_auth_user';
+
+export const App: React.FC = () => {
+  const [catalog, setCatalog] = useState<BoardCatalog | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('match');
+  });
+
+  const [controlPlayerId, setControlPlayerIdState] = useState<string>(() => {
+    return sessionStorage.getItem('senhorio_control_player') || 'AUTO';
+  });
+
+  const setControlPlayerId = (id: string) => {
+    sessionStorage.setItem('senhorio_control_player', id);
+    setControlPlayerIdState(id);
+  };
+
+  const [selectedNodeIndex, setSelectedNodeIndex] = useState<number | null>(14);
+  const [selectedSector, setSelectedSector] = useState<LaborSectorSpec | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const { match, setMatch, events, connected, lastError, lastDice, lastCard, sendCommand } =
+    useMatchSocket(activeMatchId);
+
+  // Load Master Board Catalog
+  useEffect(() => {
+    fetch('/api/board')
+      .then((r) => r.json())
+      .then((data) => setCatalog(data))
+      .catch((err) => console.error('Failed to load board catalog', err));
+  }, []);
+
+  // Validate stored auth token on boot
+  useEffect(() => {
+    const token = localStorage.getItem(STORAGE_TOKEN_KEY);
+    if (!token) return;
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          setCurrentUser(data.user);
+          localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(data.user));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // When entering an invited match while logged in, auto-bind perspective if matching player exists
+  useEffect(() => {
+    if (!match || !currentUser) return;
+    const saved = sessionStorage.getItem('senhorio_control_player');
+    if (saved && saved !== 'AUTO' && match.players.some((p) => p.id === saved)) {
+      return;
+    }
+    // If match only has 1 real matching user and others joined remotely, keep AUTO unless user picks or joined via matchmaking
+  }, [match, currentUser]);
+
+  const handleAuthenticated = async (user: UserAccount, token: string) => {
+    localStorage.setItem(STORAGE_TOKEN_KEY, token);
+    localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user));
+    setCurrentUser(user);
+
+    // If user arrived via a direct ?match=UUID invite link and room is WAITING, join automatically!
+    if (activeMatchId) {
+      try {
+        await fetch('/api/matches/join-by-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: activeMatchId,
+            user_name: user.handle,
+            pawn_color: user.pawn_color,
+          }),
+        });
+      } catch {
+        // ignore if already started
+      }
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_USER_KEY);
+    sessionStorage.removeItem('senhorio_control_player');
+    setCurrentUser(null);
+    selectMatch(null);
+  };
+
+  const selectMatch = (id: string | null, preferredPlayerId?: string) => {
+    if (preferredPlayerId) {
+      setControlPlayerId(preferredPlayerId);
+    }
+    setActiveMatchId(id);
+    const url = new URL(window.location.href);
+    if (id) {
+      url.searchParams.set('match', id);
+    } else {
+      url.searchParams.delete('match');
+    }
+    window.history.pushState({}, '', url.toString());
+  };
+
+  const handleJoinPlayer = async (userName: string) => {
+    if (!activeMatchId) return;
+    const resp = await fetch(`/api/matches/${activeMatchId}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_name: userName }),
+    });
+    const data = await resp.json();
+    if (resp.ok && data.match) {
+      setMatch(data.match);
+    }
+  };
+
+  const handleStartMatch = async () => {
+    if (!activeMatchId) return;
+    const resp = await fetch(`/api/matches/${activeMatchId}/start`, {
+      method: 'POST',
+    });
+    const data = await resp.json();
+    if (resp.ok && data.match) {
+      setMatch(data.match);
+    }
+  };
+
+  const currentTurnPlayer =
+    match?.players.find((p) => p.turn_order === match.current_player_order) || null;
+  const actingPlayer =
+    controlPlayerId === 'AUTO'
+      ? currentTurnPlayer
+      : match?.players.find((p) => p.id === controlPlayerId) || currentTurnPlayer;
+
+  const isAuthScreen = !currentUser && !activeMatchId;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-light-background text-light-on-background font-body">
+      {/* Cabeçalho Global Fixo */}
+      <header className="bg-light-surface-container-lowest border-b-[1.5px] border-light-on-surface px-page-margin py-gutter-sm sticky top-0 z-30">
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-md">
+            <div
+              className="w-9 h-9 rounded bg-light-primary text-light-on-primary border-[1.5px] border-light-on-surface flex items-center justify-center shadow-[0_2px_0_#1C1B1A]"
+              aria-hidden="true"
+            >
+              <span className="material-symbols-outlined text-[20px]">hub</span>
+            </div>
+            <div>
+              <div className="flex items-center gap-gutter-sm">
+                <span className="font-headline text-title-lg text-light-on-surface tracking-tight">
+                  O JOGO DO SENHORIO
+                </span>
+                <span className="px-gutter-sm py-0.5 bg-light-secondary-container text-light-on-secondary-container border border-light-secondary rounded-sm font-label text-label-md">
+                  IA &amp; REDE
+                </span>
+              </div>
+              <p className="font-body text-body-sm text-light-on-surface-variant hidden sm:block">
+                {isAuthScreen
+                  ? 'Baseado na Patente US 748,626 (Elizabeth Magie, 1904) • Edição Digital Multiplayer'
+                  : "The Landlord's Game (Elizabeth Magie, 1904) — Servidor Autoritativo Go + PostgreSQL"}
+              </p>
+            </div>
+          </div>
+
+          {/* Ações Contextuais do Cabeçalho */}
+          <div className="flex items-center gap-gutter-sm">
+            {isAuthScreen && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 px-gutter-sm py-gutter-xs bg-light-secondary-container text-light-on-secondary-container border border-light-secondary rounded-sm"
+              >
+                <span className="w-2 h-2 rounded-full bg-light-secondary" aria-hidden="true" />
+                <span className="font-label text-label-md">SERVIDOR ONLINE</span>
+              </span>
+            )}
+
+            {currentUser && !activeMatchId && (
+              <>
+                <div className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs bg-light-surface-container-low border border-light-on-surface rounded-sm">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full border border-light-on-surface"
+                    style={{ backgroundColor: currentUser.pawn_color }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-label text-label-md text-light-on-surface">
+                    {currentUser.handle}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs bg-light-surface-container-lowest text-light-on-surface border border-light-on-surface rounded-sm hover:bg-light-surface-container font-label text-label-md"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    logout
+                  </span>
+                  <span>Sair</span>
+                </button>
+              </>
+            )}
+
+            {activeMatchId && (
+              <>
+                {match && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.href);
+                      setCopiedLink(true);
+                      window.setTimeout(() => setCopiedLink(false), 1800);
+                    }}
+                    className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-surface-container-lowest text-light-on-surface border-[1.5px] border-light-on-surface rounded hover:bg-light-surface-container font-label text-label-md"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      link
+                    </span>
+                    <span>{copiedLink ? 'Link Copiado!' : 'Copiar Link da Sala'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => selectMatch(null)}
+                  className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs bg-light-surface-container-lowest text-light-on-surface border-[1.5px] border-light-on-surface rounded hover:bg-light-surface-container font-label text-label-md"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    arrow_back
+                  </span>
+                  <span>Voltar ao Salão</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Roteamento das 4 Telas */}
+      {!currentUser && !activeMatchId ? (
+        /* Tela 0 — Apresentação, Login & Pré-cadastro */
+        <AuthView onAuthenticated={handleAuthenticated} />
+      ) : !activeMatchId && currentUser ? (
+        /* Tela 1 — Salão Principal (Matchmaking & Sala por Convite) */
+        <LobbyView
+          currentUser={currentUser}
+          onSelectMatch={(id, myPid) => selectMatch(id, myPid)}
+        />
+      ) : !catalog || !match ? (
+        /* Tela 2 — Sincronização Inicial */
+        <SyncView
+          matchId={activeMatchId || ''}
+          catalogLoaded={Boolean(catalog)}
+          matchLoaded={Boolean(match)}
+        />
+      ) : (
+        /* Tela 3 — Mesa de Jogo Principal (Tabuleiro 11x11 + Central de Comando) */
+        <main className="flex-1 w-full max-w-[1600px] mx-auto p-gutter-lg grid grid-cols-1 xl:grid-cols-[minmax(680px,1fr)_400px] gap-gutter-lg items-start">
+          <Board1906
+            catalog={catalog}
+            match={match}
+            actingPlayer={actingPlayer}
+            selectedNodeIndex={selectedNodeIndex}
+            lastDice={lastDice}
+            lastCard={lastCard}
+            onSelectNode={(idx) => {
+              setSelectedSector(null);
+              setSelectedNodeIndex(idx);
+            }}
+            onSelectSector={(sec) => {
+              setSelectedNodeIndex(null);
+              setSelectedSector(sec);
+            }}
+            onSendCommand={sendCommand}
+          />
+
+          <ActionPanel
+            catalog={catalog}
+            match={match}
+            events={events}
+            connected={connected}
+            lastError={lastError}
+            controlPlayerId={controlPlayerId}
+            selectedNodeIndex={selectedNodeIndex}
+            selectedSector={selectedSector}
+            onChangeControlPlayer={setControlPlayerId}
+            onFocusNode={(idx) => {
+              setSelectedSector(null);
+              setSelectedNodeIndex(idx);
+            }}
+            onSendCommand={sendCommand}
+            onStartMatch={handleStartMatch}
+            onJoinPlayer={handleJoinPlayer}
+          />
+        </main>
+      )}
+    </div>
+  );
+};

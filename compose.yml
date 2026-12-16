@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    container_name: senhorio-postgres
+    environment:
+      POSTGRES_USER: senhorio
+      POSTGRES_PASSWORD: senhorio_secret
+      POSTGRES_DB: ojogodosenhorio
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations/001_init_schema.sql:/docker-entrypoint-initdb.d/001_init_schema.sql:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U senhorio -d ojogodosenhorio"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: senhorio-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      DATABASE_URL: "postgres://senhorio:senhorio_secret@postgres:5432/ojogodosenhorio?sslmode=disable"
+      STATIC_DIR: "/srv/app/web/dist"
+      MIGRATION_FILE: "/srv/app/migrations/001_init_schema.sql"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

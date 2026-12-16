@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+  user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: 1.28fr repeat(9, 1fr) 1.28fr;
+  grid-template-rows: 1.28fr repeat(9, 1fr) 1.28fr;
+  aspect-ratio: 1 / 1;
+}
+
+.vertical-text-left {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.vertical-text-right {
+  writing-mode: vertical-rl;
+}
+
+@keyframes nodePulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.7;
+  }
+}
+
+.animate-node-pulse {
+  animation: nodePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pawnFloat {
+  0%, 100% {
+    transform: translateY(0) scale(1.04);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.1);
+  }
+}
+
+.pawn-turn {
+  animation: pawnFloat 1.4s ease-in-out infinite;
+}
