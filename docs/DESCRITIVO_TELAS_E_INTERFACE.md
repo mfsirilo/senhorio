@@ -9,7 +9,7 @@ Este documento descreve todas as telas, componentes visuais, tokens de design, f
 ```mermaid
 flowchart TD
     Boot["Acesso (/)"] --> TokenCheck{"Possui sessão autenticada\n(senhorio_auth_token)?"}
-    TokenCheck -- "Não (e sem ?match)" --> T0["TELA 0: Apresentação, Pré-cadastro & Login\n(AuthView.tsx)"]
+    TokenCheck -- "Não" --> T0["TELA 0: Apresentação, Pré-cadastro & Login\n(AuthView.tsx)"]
     T0 -- "POST /api/auth/register ou /login" --> T1["TELA 1: Salão Principal (LobbyView.tsx)\n• Aba 1: Partida Aleatória (Matchmaking Squad)\n• Aba 2: Sala Fechada por Código de Convite"]
 
     TokenCheck -- "Sim (sem ?match)" --> T1
@@ -117,8 +117,8 @@ Cartão elevado centralizado exibido durante a carga inicial da partida:
   * *Inferior (`TESOURO PÚBLICO`):* 5 medalhões monetários (`$1` a `$100`), mostradores **Cofre Público** e **Salário da Volta**, e os 3 marcos Georgistas (`1º 5G / 6G ($200)`, `2º Energia ($100)`, `3º Setores ($300)`).
 
 ### 7.3. Central de Comando Lateral (`ActionPanel.tsx`)
-1. **Status da Sala & Perspectiva:** Selo `TEMPO REAL ATIVO`, fase traduzida, código de convite em salas `WAITING`, alertas de erro/vitória e seletor `Perspectiva de Controle` salvo em `sessionStorage`.
-2. **Painel de Leilão Público (`AUCTION_IN_PROGRESS`):** Lances rápidos `+$5`, `+$10`, `Passar` ou valor customizado para qualquer participante.
+1. **Status da Sala & Perspectiva:** Selo `TEMPO REAL ATIVO`, fase traduzida, código de convite em salas `WAITING`, alertas de erro/vitória e seletor `Perspectiva de Controle` (aparece quando a conta tem mais de um peão na mesa) salvo em `sessionStorage`. Quem abre o link sem participar vê `Entrar nesta mesa` ou, com a partida em andamento, apenas assiste.
+2. **Painel de Leilão Público (`AUCTION_IN_PROGRESS`):** Lances rápidos `+$5`, `+$10`, `Passar` ou valor customizado, para os peões da própria conta.
 3. **Ações do Turno (`SUA_VEZ` / `AGUARDANDO`):** Botões contextuais para `Lançar Dados`, `Fiança ($50)`, `Habeas Corpus`, `Comprar Ativo`, `Abrir Leilão`, `Trabalhar`, `Adquirir Concessão`, `Operar $10 na Bolsa Cripto`, `Solicitar Apoio Social / Declarar Falência` e `Encerrar Turno`.
 4. **Participantes:** Lista clicável (foca a casa do peão no tabuleiro) com posição `[XX]`, local atual, status, caixa e patrimônio líquido.
 5. **Inspetor de Propriedade / Setor:** Exibe grupo, nome original de 1904/1906, grade `Aluguel Solo | Benfeitoria | Hipoteca 50%`, progressão `Nív. 1–5` e botões `+ Construir`, `Vender`, `Hipotecar` e `Resgatar Hipoteca`.

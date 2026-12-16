@@ -1,13 +1,16 @@
+# Stack completa de DESENVOLVIMENTO (make up). Só escuta em localhost.
+name: senhorio-dev
+
 services:
   postgres:
     image: docker.io/library/postgres:17-alpine
-    container_name: senhorio-postgres
+    container_name: senhorio-dev-postgres
     environment:
       POSTGRES_USER: senhorio
       POSTGRES_PASSWORD: senhorio_secret
       POSTGRES_DB: ojogodosenhorio
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${SENHORIO_DB_PORT:-15432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./migrations/001_init_schema.sql:/docker-entrypoint-initdb.d/001_init_schema.sql:ro,Z
@@ -21,17 +24,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: senhorio-server
+    container_name: senhorio-dev-server
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       PORT: "8080"
+      AUTH_SECRET: "apenas-desenvolvimento"
       DATABASE_URL: "postgres://senhorio:senhorio_secret@postgres:5432/ojogodosenhorio?sslmode=disable"
       STATIC_DIR: "/srv/app/web/dist"
       MIGRATION_FILE: "/srv/app/migrations/001_init_schema.sql"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${SENHORIO_PORT:-18080}:8080"
     restart: unless-stopped
 
 volumes:

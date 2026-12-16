@@ -1,3 +1,5 @@
+# Banco de PRODUÇÃO (a aplicação roda fora do compose). Senha em .env (POSTGRES_PASSWORD).
+# Para desenvolvimento, use compose.dev.yml (make up).
 services:
   db:
     image: postgres:17-alpine
