@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS match_players (
     UNIQUE (match_id, turn_order)
 );
 
+-- Conta que controla o peão (NULL apenas em partidas anteriores a esta coluna)
+ALTER TABLE match_players ADD COLUMN IF NOT EXISTS user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;
+
 CREATE INDEX IF NOT EXISTS idx_match_players_match ON match_players(match_id);
 
 -- 4. Ativos Perimetrais do Tabuleiro (match_assets)

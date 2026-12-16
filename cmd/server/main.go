@@ -45,6 +45,9 @@ func main() {
 	var repo repository.MatchRepository
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL != "" {
+		if os.Getenv("AUTH_SECRET") == "" {
+			log.Fatal("AUTH_SECRET não definida: obrigatória com PostgreSQL, pois assina as sessões dos jogadores")
+		}
 		log.Printf("Conectando ao PostgreSQL...")
 		pool, err := connectPostgresWithRetry(ctx, dbURL, 15)
 		if err != nil {

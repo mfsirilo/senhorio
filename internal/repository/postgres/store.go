@@ -191,9 +191,10 @@ func insertPlayerTx(ctx context.Context, tx pgx.Tx, p *engine.Player) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO match_players (
 			id, match_id, user_name, color, turn_order, balance, position,
-			status, jail_turns, consecutive_doubles, skip_next_turn
-		) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9,$10,$11)
+			status, jail_turns, consecutive_doubles, skip_next_turn, user_id
+		) VALUES ($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9,$10,$11,$12)
 		ON CONFLICT (id) DO UPDATE SET
+			user_id = EXCLUDED.user_id,
 			balance = EXCLUDED.balance,
 			position = EXCLUDED.position,
 			status = EXCLUDED.status,
@@ -202,7 +203,7 @@ func insertPlayerTx(ctx context.Context, tx pgx.Tx, p *engine.Player) error {
 			skip_next_turn = EXCLUDED.skip_next_turn
 	`,
 		p.ID, p.MatchID, p.UserName, p.Color, p.TurnOrder, moneyToNumericString(p.Balance),
-		p.Position, string(p.Status), p.JailTurns, p.ConsecutiveDoubles, p.SkipNextTurn,
+		p.Position, string(p.Status), p.JailTurns, p.ConsecutiveDoubles, p.SkipNextTurn, nullIfEmpty(p.UserID),
 	)
 	if err != nil {
 		return err
@@ -416,7 +417,7 @@ func loadMatchTx(ctx context.Context, tx pgx.Tx, matchID string, forUpdate bool)
 	// Load Players
 	pRows, err := tx.Query(ctx, `
 		SELECT id, match_id, user_name, color, turn_order, balance::text, position,
-		       status, jail_turns, consecutive_doubles, skip_next_turn
+		       status, jail_turns, consecutive_doubles, skip_next_turn, COALESCE(user_id::text, '')
 		FROM match_players WHERE match_id = $1 ORDER BY turn_order ASC
 	`, matchID)
 	if err != nil {
@@ -428,7 +429,7 @@ func loadMatchTx(ctx context.Context, tx pgx.Tx, matchID string, forUpdate bool)
 		var balStr, pStatus string
 		if err := pRows.Scan(
 			&p.ID, &p.MatchID, &p.UserName, &p.Color, &p.TurnOrder, &balStr,
-			&p.Position, &pStatus, &p.JailTurns, &p.ConsecutiveDoubles, &p.SkipNextTurn,
+			&p.Position, &pStatus, &p.JailTurns, &p.ConsecutiveDoubles, &p.SkipNextTurn, &p.UserID,
 		); err != nil {
 			pRows.Close()
 			return nil, err

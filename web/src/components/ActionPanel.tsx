@@ -17,6 +17,8 @@ interface ActionPanelProps {
   connected: boolean;
   lastError: string | null;
   controlPlayerId: string;
+  actingPlayer: Player | null;
+  currentUserId: string;
   selectedNodeIndex: number | null;
   selectedSector: LaborSectorSpec | null;
   onChangeControlPlayer: (id: string) => void;
@@ -24,6 +26,7 @@ interface ActionPanelProps {
   onSendCommand: (cmd: GameCommand) => void;
   onStartMatch: () => void;
   onJoinPlayer: (name: string) => void;
+  currentUserHandle: string;
 }
 
 const PHASE_LABELS: Record<string, string> = {
@@ -125,6 +128,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
   connected,
   lastError,
   controlPlayerId,
+  actingPlayer,
+  currentUserId,
   selectedNodeIndex,
   selectedSector,
   onChangeControlPlayer,
@@ -132,6 +137,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
   onSendCommand,
   onStartMatch,
   onJoinPlayer,
+  currentUserHandle,
 }) => {
   const [newJoinName, setNewJoinName] = useState('');
   const [customBidBidderId, setCustomBidBidderId] = useState<string>('');
@@ -140,10 +146,8 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const currentTurnPlayer = match.players.find((p) => p.turn_order === match.current_player_order) || null;
-  const actingPlayer: Player | null =
-    controlPlayerId === 'AUTO'
-      ? currentTurnPlayer
-      : match.players.find((p) => p.id === controlPlayerId) || currentTurnPlayer;
+  const myPlayers = match.players.filter((p) => p.user_id === currentUserId);
+  const myBidders = myPlayers.filter((p) => p.status !== 'BANKRUPT');
 
   const isActingTurn = Boolean(actingPlayer && currentTurnPlayer && actingPlayer.id === currentTurnPlayer.id);
 
@@ -256,7 +260,18 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
         )}
 
         {/* Controles de Sala em Espera */}
-        {match.status === 'WAITING' && (
+        {match.status === 'WAITING' && myPlayers.length === 0 && (
+          <button
+            type="button"
+            onClick={() => onJoinPlayer(currentUserHandle)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-gutter-md py-gutter-sm bg-light-primary text-light-on-primary border-[1.5px] border-light-on-surface rounded shadow-[0_2px_0_#1C1B1A] font-label text-label-md"
+          >
+            <span className="material-symbols-outlined text-[18px]">login</span>
+            <span>Entrar nesta mesa</span>
+          </button>
+        )}
+
+        {match.status === 'WAITING' && myPlayers.length > 0 && (
           <div className="flex flex-col gap-gutter-sm pt-1 border-t border-light-outline-variant">
             <div className="flex gap-1.5">
               <input
@@ -291,18 +306,24 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
           </div>
         )}
 
-        {match.status === 'IN_PROGRESS' && (
+        {match.status === 'IN_PROGRESS' && myPlayers.length === 0 && (
+          <p className="pt-1 border-t border-light-outline-variant text-body-sm text-light-on-surface-variant">
+            Você está assistindo a esta partida.
+          </p>
+        )}
+
+        {match.status === 'IN_PROGRESS' && myPlayers.length > 1 && (
           <label className="flex flex-col gap-1 pt-1 border-t border-light-outline-variant">
             <span className="font-label text-label-sm text-light-on-surface-variant uppercase">
               Perspectiva de Controle
             </span>
             <select
-              value={controlPlayerId}
+              value={myPlayers.some((p) => p.id === controlPlayerId) ? controlPlayerId : 'AUTO'}
               onChange={(e) => onChangeControlPlayer(e.target.value)}
               className="w-full px-gutter-sm py-1.5 bg-light-surface-container-low border border-light-on-surface rounded text-body-sm font-body text-light-on-surface"
             >
               <option value="AUTO">Mesa Local (Seguir Jogador do Turno)</option>
-              {match.players.map((p) => (
+              {myPlayers.map((p) => (
                 <option key={p.id} value={p.id}>
                   Apenas {p.user_name} ({formatDollars(p.balance_dollars)})
                 </option>
@@ -347,6 +368,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                       {p.user_name} ({formatDollars(p.balance_dollars)})
                       {isLeader ? ' • Líder' : passed ? ' • Passou' : ''}
                     </span>
+                    {p.user_id === currentUserId && (
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
@@ -386,23 +408,23 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                         </button>
                       )}
                     </div>
+                    )}
                   </div>
                 );
               })}
 
+            {myBidders.length > 0 && (
             <div className="flex gap-1 pt-1">
               <select
-                value={customBidBidderId || match.players[0]?.id || ''}
+                value={customBidBidderId || myBidders[0].id}
                 onChange={(e) => setCustomBidBidderId(e.target.value)}
                 className="flex-1 px-2 py-1 bg-light-surface-container-lowest border border-light-on-surface rounded text-body-sm"
               >
-                {match.players
-                  .filter((p) => p.status !== 'BANKRUPT')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.user_name}
-                    </option>
-                  ))}
+                {myBidders.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.user_name}
+                  </option>
+                ))}
               </select>
               <input
                 type="number"
@@ -414,7 +436,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const pid = customBidBidderId || match.players[0]?.id;
+                  const pid = customBidBidderId || myBidders[0].id;
                   const amt = Number(customBidAmount);
                   if (pid && amt > 0) {
                     onSendCommand({ type: 'CMD_PLACE_BID', player_id: pid, bid_dollars: amt });
@@ -426,6 +448,7 @@ export const ActionPanel: React.FC<ActionPanelProps> = ({
                 Lance
               </button>
             </div>
+            )}
           </div>
         </section>
       )}

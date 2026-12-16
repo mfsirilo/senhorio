@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { apiPost } from '../session';
 import { GameMode, MatchState, MatchSummary, UserAccount } from '../types';
 
 interface LobbyViewProps {
@@ -87,15 +88,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
     setSearching(true);
     setError(null);
     try {
-      const resp = await fetch('/api/matchmaking/join', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          game_mode: regime,
-          target_players: 4,
-          user_name: currentUser.handle,
-          pawn_color: currentUser.pawn_color,
-        }),
+      const resp = await apiPost('/api/matchmaking/join', {
+        game_mode: regime,
+        target_players: 4,
+        pawn_color: currentUser.pawn_color,
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -121,7 +117,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
     if (!queuedMatch) return;
     setBusy(true);
     try {
-      const resp = await fetch(`/api/matches/${queuedMatch.id}/start`, { method: 'POST' });
+      const resp = await apiPost(`/api/matches/${queuedMatch.id}/start`);
       const data = await resp.json();
       if (resp.ok && data.match) {
         onSelectMatch(data.match.id, queuedPlayerId);
@@ -141,17 +137,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
 
     setBusy(true);
     try {
-      const resp = await fetch(`/api/matches/${queuedMatch.id}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_name: pick }),
-      });
+      const resp = await apiPost(`/api/matches/${queuedMatch.id}/join`, { user_name: pick });
       const data = await resp.json();
       if (resp.ok && data.match) {
         setQueuedMatch(data.match);
         const cap = data.match.max_players || 4;
         if (data.match.players.length >= cap) {
-          await fetch(`/api/matches/${queuedMatch.id}/start`, { method: 'POST' });
+          await apiPost(`/api/matches/${queuedMatch.id}/start`);
         }
       }
     } finally {
@@ -163,19 +155,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
     setBusy(true);
     setError(null);
     try {
-      const resp = await fetch('/api/matches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: privateRoomName.trim() || 'Squad Lab IA',
-          game_mode: regime,
-          invite_code: generatedCode,
-          is_private: true,
-          max_players: 6,
-          player_names: [currentUser.handle],
-          creator_color: currentUser.pawn_color,
-          auto_start: false,
-        }),
+      const resp = await apiPost('/api/matches', {
+        name: privateRoomName.trim() || 'Squad Lab IA',
+        game_mode: regime,
+        invite_code: generatedCode,
+        is_private: true,
+        max_players: 6,
+        player_names: [currentUser.handle],
+        creator_color: currentUser.pawn_color,
+        auto_start: false,
       });
       const data = await resp.json();
       if (!resp.ok) {
@@ -198,14 +186,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUser, onSelectMatch
     setBusy(true);
     setError(null);
     try {
-      const resp = await fetch('/api/matches/join-by-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: joinCodeInput.trim(),
-          user_name: currentUser.handle,
-          pawn_color: currentUser.pawn_color,
-        }),
+      const resp = await apiPost('/api/matches/join-by-code', {
+        code: joinCodeInput.trim(),
+        pawn_color: currentUser.pawn_color,
       });
       const data = await resp.json();
       if (!resp.ok) {

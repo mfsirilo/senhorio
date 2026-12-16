@@ -102,6 +102,7 @@ export interface InventoryItem {
 export interface Player {
   id: string;
   match_id: string;
+  user_id?: string; // conta que controla o peão
   user_name: string;
   color: string;
   turn_order: number;

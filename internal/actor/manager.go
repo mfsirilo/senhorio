@@ -155,15 +155,12 @@ func (m *Manager) GetActor(matchID string) *MatchActor {
 	return act
 }
 
-func (m *Manager) JoinMatch(ctx context.Context, matchID string, userName string) (*engine.MatchState, *engine.Player, error) {
-	return m.JoinMatchWithColor(ctx, matchID, userName, "")
-}
-
-func (m *Manager) JoinMatchWithColor(ctx context.Context, matchID string, userName string, color string) (*engine.MatchState, *engine.Player, error) {
+// JoinMatch seats a player controlled by the account userID.
+func (m *Manager) JoinMatch(ctx context.Context, matchID string, userID string, userName string, color string) (*engine.MatchState, *engine.Player, error) {
 	var createdPlayer *engine.Player
 	act := m.GetActor(matchID)
 	st, _, err := act.Submit(ctx, func(state *engine.MatchState) (engine.TransitionResult, error) {
-		p, tx, err := state.AddPlayerWithColor(userName, color)
+		p, tx, err := state.AddPlayerForUser(userID, userName, color)
 		if err != nil {
 			return engine.TransitionResult{}, err
 		}
@@ -192,16 +189,24 @@ func (m *Manager) ActiveConnectionsCount() int {
 	return total
 }
 
-func (m *Manager) StartMatch(ctx context.Context, matchID string) (*engine.MatchState, engine.TransitionResult, error) {
+// StartMatch starts the match on behalf of an account that must hold a seat in it.
+func (m *Manager) StartMatch(ctx context.Context, matchID string, userID string) (*engine.MatchState, engine.TransitionResult, error) {
 	act := m.GetActor(matchID)
 	return act.Submit(ctx, func(state *engine.MatchState) (engine.TransitionResult, error) {
+		if !state.UserIsSeated(userID) {
+			return engine.TransitionResult{}, engine.ErrNotSeated
+		}
 		return m.eng.StartMatch(state)
 	})
 }
 
-func (m *Manager) DispatchCommand(ctx context.Context, matchID string, cmd engine.Command) (*engine.MatchState, engine.TransitionResult, error) {
+// DispatchCommand executes a command only if the account userID controls cmd.PlayerID.
+func (m *Manager) DispatchCommand(ctx context.Context, matchID string, userID string, cmd engine.Command) (*engine.MatchState, engine.TransitionResult, error) {
 	act := m.GetActor(matchID)
 	return act.Submit(ctx, func(state *engine.MatchState) (engine.TransitionResult, error) {
+		if !state.UserControls(userID, cmd.PlayerID) {
+			return engine.TransitionResult{}, engine.ErrNotYourPlayer
+		}
 		return m.eng.Execute(state, cmd)
 	})
 }

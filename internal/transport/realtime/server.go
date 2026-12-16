@@ -2,9 +2,11 @@ package realtime
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -44,7 +46,8 @@ type Server struct {
 func NewServer(repo repository.MatchRepository, actors *actor.Manager, staticDir string) *Server {
 	secret := os.Getenv("AUTH_SECRET")
 	if secret == "" {
-		secret = "senhorio-ia-rede-default-hmac-key-2026"
+		// Sem chave configurada (desenvolvimento/testes): chave efêmera, as sessões caem a cada reinício.
+		secret = rand.Text()
 	}
 	return &Server{
 		repo:       repo,
@@ -63,20 +66,20 @@ func (s *Server) Handler() http.Handler {
 	// Auth & Pre-registration (Tela 0)
 	mux.HandleFunc("POST /api/auth/register", s.handleAuthRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleAuthLogin)
-	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	mux.HandleFunc("GET /api/auth/me", s.requireUser(s.handleAuthMe))
 
 	// Lobby, Matchmaking & Invite Codes (Tela 1)
 	mux.HandleFunc("GET /api/lobby/stats", s.handleLobbyStats)
-	mux.HandleFunc("POST /api/matchmaking/join", s.handleMatchmakingJoin)
-	mux.HandleFunc("POST /api/matches/join-by-code", s.handleJoinByCode)
+	mux.HandleFunc("POST /api/matchmaking/join", s.requireUser(s.handleMatchmakingJoin))
+	mux.HandleFunc("POST /api/matches/join-by-code", s.requireUser(s.handleJoinByCode))
 
 	// Match Lifecycle & Realtime Gameplay (Tela 2 & Tela 3)
 	mux.HandleFunc("GET /api/matches", s.handleListMatches)
-	mux.HandleFunc("POST /api/matches", s.handleCreateMatch)
+	mux.HandleFunc("POST /api/matches", s.requireUser(s.handleCreateMatch))
 	mux.HandleFunc("GET /api/matches/{id}", s.handleGetMatch)
-	mux.HandleFunc("POST /api/matches/{id}/join", s.handleJoinMatch)
-	mux.HandleFunc("POST /api/matches/{id}/start", s.handleStartMatch)
-	mux.HandleFunc("POST /api/matches/{id}/commands", s.handlePostCommand)
+	mux.HandleFunc("POST /api/matches/{id}/join", s.requireUser(s.handleJoinMatch))
+	mux.HandleFunc("POST /api/matches/{id}/start", s.requireUser(s.handleStartMatch))
+	mux.HandleFunc("POST /api/matches/{id}/commands", s.requireUser(s.handlePostCommand))
 	mux.HandleFunc("GET /api/matches/{id}/ledger", s.handleGetLedger)
 	mux.HandleFunc("GET /api/matches/{id}/events", s.handleGetEvents)
 	mux.HandleFunc("GET /ws/matches/{id}", s.handleWebSocket)
@@ -238,23 +241,41 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
-	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-	token := strings.TrimPrefix(authHeader, "Bearer ")
-	if token == "" {
-		writeErr(w, http.StatusUnauthorized, "não autenticado")
-		return
+// authHandler is a handler that runs on behalf of an authenticated account.
+type authHandler func(w http.ResponseWriter, r *http.Request, user *repository.UserAccount)
+
+// requireUser rejects requests without a valid Bearer token and hands the account to next.
+func (s *Server) requireUser(next authHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
+		if token == "" {
+			writeErr(w, http.StatusUnauthorized, "não autenticado")
+			return
+		}
+		uid, err := s.verifyToken(token)
+		if err != nil {
+			writeErr(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+		user, err := s.repo.GetUserByID(r.Context(), uid)
+		if err != nil {
+			writeErr(w, http.StatusUnauthorized, "usuário não encontrado")
+			return
+		}
+		next(w, r, user)
 	}
-	uid, err := s.verifyToken(token)
-	if err != nil {
-		writeErr(w, http.StatusUnauthorized, err.Error())
-		return
+}
+
+// writeActorErr maps ownership failures to 403 and any other rejected action to 400.
+func writeActorErr(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, engine.ErrNotYourPlayer) || errors.Is(err, engine.ErrNotSeated) {
+		status = http.StatusForbidden
 	}
-	user, err := s.repo.GetUserByID(r.Context(), uid)
-	if err != nil {
-		writeErr(w, http.StatusUnauthorized, "usuário não encontrado")
-		return
-	}
+	writeErr(w, status, err.Error())
+}
+
+func (s *Server) handleAuthMe(w http.ResponseWriter, _ *http.Request, user *repository.UserAccount) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
@@ -290,20 +311,14 @@ func (s *Server) handleLobbyStats(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleMatchmakingJoin(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleMatchmakingJoin(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
 	var req struct {
 		GameMode      engine.GameMode `json:"game_mode"`
 		TargetPlayers int             `json:"target_players"`
-		UserName      string          `json:"user_name"`
 		PawnColor     string          `json:"pawn_color"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "JSON inválido")
-		return
-	}
-	userName := strings.TrimSpace(req.UserName)
-	if userName == "" {
-		writeErr(w, http.StatusBadRequest, "codinome obrigatório")
 		return
 	}
 	if req.GameMode != engine.ModeAntiMonopolist && req.GameMode != engine.ModeMonopolist {
@@ -330,7 +345,7 @@ func (s *Server) handleMatchmakingJoin(w http.ResponseWriter, r *http.Request) {
 		match.IsPrivate = false
 		match.MaxPlayers = req.TargetPlayers
 
-		player, tx, err := match.AddPlayerWithColor(userName, req.PawnColor)
+		player, tx, err := match.AddPlayerForUser(user.ID, user.Handle, req.PawnColor)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -351,7 +366,7 @@ func (s *Server) handleMatchmakingJoin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Join existing matchmaking room
-	updatedMatch, player, err := s.actors.JoinMatchWithColor(r.Context(), openRoom.ID, userName, req.PawnColor)
+	updatedMatch, player, err := s.actors.JoinMatch(r.Context(), openRoom.ID, user.ID, user.Handle, req.PawnColor)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -363,7 +378,7 @@ func (s *Server) handleMatchmakingJoin(w http.ResponseWriter, r *http.Request) {
 		target = 4
 	}
 	if updatedMatch.Status == engine.StatusWaiting && len(updatedMatch.Players) >= target {
-		if started, _, startErr := s.actors.StartMatch(r.Context(), updatedMatch.ID); startErr == nil {
+		if started, _, startErr := s.actors.StartMatch(r.Context(), updatedMatch.ID, user.ID); startErr == nil {
 			updatedMatch = started
 		}
 	}
@@ -389,10 +404,9 @@ func extractInviteToken(raw string) string {
 	return strings.TrimPrefix(trimmed, "#")
 }
 
-func (s *Server) handleJoinByCode(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJoinByCode(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
 	var req struct {
 		Code      string `json:"code"`
-		UserName  string `json:"user_name"`
 		PawnColor string `json:"pawn_color"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -411,30 +425,27 @@ func (s *Server) handleJoinByCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userName := strings.TrimSpace(req.UserName)
-	if userName != "" {
-		// Check if user is already a participant
-		for _, existing := range found.Players {
-			if strings.EqualFold(existing.UserName, userName) {
-				writeJSON(w, http.StatusOK, map[string]any{
-					"match":  found,
-					"player": existing,
-				})
-				return
-			}
-		}
-		if found.Status == engine.StatusWaiting {
-			updated, player, joinErr := s.actors.JoinMatchWithColor(r.Context(), found.ID, userName, req.PawnColor)
-			if joinErr != nil {
-				writeErr(w, http.StatusBadRequest, joinErr.Error())
-				return
-			}
+	// Already a participant: just return to the table
+	for _, existing := range found.Players {
+		if existing.UserID == user.ID {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"match":  updated,
-				"player": player,
+				"match":  found,
+				"player": existing,
 			})
 			return
 		}
+	}
+	if found.Status == engine.StatusWaiting {
+		updated, player, joinErr := s.actors.JoinMatch(r.Context(), found.ID, user.ID, user.Handle, req.PawnColor)
+		if joinErr != nil {
+			writeErr(w, http.StatusBadRequest, joinErr.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"match":  updated,
+			"player": player,
+		})
+		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"match": found})
@@ -494,7 +505,7 @@ type createMatchRequest struct {
 	AutoStart    bool            `json:"auto_start,omitempty"`
 }
 
-func (s *Server) handleCreateMatch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateMatch(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
 	var req createMatchRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "JSON inválido")
@@ -523,7 +534,7 @@ func (s *Server) handleCreateMatch(w http.ResponseWriter, r *http.Request) {
 		if i == 0 && req.CreatorColor != "" {
 			color = req.CreatorColor
 		}
-		_, tx, err := match.AddPlayerWithColor(trimmed, color)
+		_, tx, err := match.AddPlayerForUser(user.ID, trimmed, color)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -539,7 +550,7 @@ func (s *Server) handleCreateMatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.AutoStart && len(match.Players) >= 2 {
-		started, _, err := s.actors.StartMatch(r.Context(), match.ID)
+		started, _, err := s.actors.StartMatch(r.Context(), match.ID, user.ID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -560,7 +571,7 @@ func (s *Server) handleGetMatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"match": m})
 }
 
-func (s *Server) handleJoinMatch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJoinMatch(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
 	id := r.PathValue("id")
 	var req struct {
 		UserName  string `json:"user_name"`
@@ -570,7 +581,7 @@ func (s *Server) handleJoinMatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "informe user_name válido")
 		return
 	}
-	m, player, err := s.actors.JoinMatchWithColor(r.Context(), id, strings.TrimSpace(req.UserName), req.PawnColor)
+	m, player, err := s.actors.JoinMatch(r.Context(), id, user.ID, strings.TrimSpace(req.UserName), req.PawnColor)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -581,11 +592,11 @@ func (s *Server) handleJoinMatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleStartMatch(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleStartMatch(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
 	id := r.PathValue("id")
-	m, res, err := s.actors.StartMatch(r.Context(), id)
+	m, res, err := s.actors.StartMatch(r.Context(), id, user.ID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeActorErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -594,16 +605,16 @@ func (s *Server) handleStartMatch(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePostCommand(w http.ResponseWriter, r *http.Request, user *repository.UserAccount) {
 	id := r.PathValue("id")
 	var cmd engine.Command
 	if err := json.NewDecoder(r.Body).Decode(&cmd); err != nil {
 		writeErr(w, http.StatusBadRequest, "comando JSON inválido")
 		return
 	}
-	m, res, err := s.actors.DispatchCommand(r.Context(), id, cmd)
+	m, res, err := s.actors.DispatchCommand(r.Context(), id, user.ID, cmd)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		writeActorErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -696,6 +707,11 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// Anyone may watch; commands only work after an {"type":"AUTH","token":"..."} frame.
+	// The token travels in a frame because browsers cannot set headers on a WebSocket
+	// and a query string would end up in proxy logs.
+	userID := ""
+
 	for {
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
@@ -705,11 +721,35 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		_ = conn.SetReadDeadline(time.Now().Add(65 * time.Second))
 
 		var probe struct {
-			Type string `json:"type"`
+			Type  string `json:"type"`
+			Token string `json:"token"`
 		}
 		if err := json.Unmarshal(raw, &probe); err == nil && probe.Type == "PING" {
 			select {
 			case writeCh <- map[string]any{"kind": "PONG"}:
+			default:
+			}
+			continue
+		}
+		if probe.Type == "AUTH" {
+			uid, err := s.verifyToken(probe.Token)
+			if err != nil {
+				select {
+				case writeCh <- map[string]any{"kind": "COMMAND_ERROR", "command": "AUTH", "error": err.Error()}:
+				default:
+				}
+				continue
+			}
+			userID = uid
+			continue
+		}
+		if userID == "" {
+			select {
+			case writeCh <- map[string]any{
+				"kind":    "COMMAND_ERROR",
+				"command": probe.Type,
+				"error":   "entre na sua conta para jogar",
+			}:
 			default:
 			}
 			continue
@@ -726,7 +766,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if _, _, err := s.actors.DispatchCommand(r.Context(), matchID, cmd); err != nil {
+		if _, _, err := s.actors.DispatchCommand(r.Context(), matchID, userID, cmd); err != nil {
 			select {
 			case writeCh <- map[string]any{
 				"kind":    "COMMAND_ERROR",

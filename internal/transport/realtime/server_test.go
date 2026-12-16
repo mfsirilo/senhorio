@@ -16,6 +16,47 @@ import (
 	"github.com/marcos/ojogodosenhorio/internal/transport/realtime"
 )
 
+// registerUser creates an account and returns its session token.
+func registerUser(t *testing.T, baseURL, handle string) string {
+	t.Helper()
+	var out struct {
+		Token string `json:"token"`
+	}
+	status := postJSON(t, baseURL+"/api/auth/register", "", map[string]any{
+		"handle": handle, "email": handle + "@example.org", "password": "senha-teste",
+	}, &out)
+	if status != http.StatusCreated || out.Token == "" {
+		t.Fatalf("register %s: status=%d", handle, status)
+	}
+	return out.Token
+}
+
+// postJSON posts body with an optional session token, decodes the response into out and returns the status.
+func postJSON(t *testing.T, url, token string, body any, out any) int {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", url, bytes.NewReader(raw))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		_ = json.NewDecoder(resp.Body).Decode(out)
+	}
+	return resp.StatusCode
+}
+
+func wsAuth(t *testing.T, c *websocket.Conn, token string) {
+	t.Helper()
+	if err := c.WriteJSON(map[string]string{"type": "AUTH", "token": token}); err != nil {
+		t.Fatalf("ws auth: %v", err)
+	}
+}
+
 func TestHTTPAndWebSocketRealtimeFlow(t *testing.T) {
 	store := memory.NewStore()
 	eng := engine.NewEngine(nil)
@@ -26,26 +67,18 @@ func TestHTTPAndWebSocketRealtimeFlow(t *testing.T) {
 	defer ts.Close()
 
 	// 1. Create match with 2 players and auto_start
-	createBody, _ := json.Marshal(map[string]any{
+	token := registerUser(t, ts.URL, "Dona_da_Mesa")
+	createBody := map[string]any{
 		"name":         "Partida Realtime WS",
 		"game_mode":    "ANTI_MONOPOLIST",
 		"player_names": []string{"Lizzie", "George"},
 		"auto_start":   true,
-	})
-	resp, err := http.Post(ts.URL+"/api/matches", "application/json", bytes.NewReader(createBody))
-	if err != nil {
-		t.Fatalf("POST /api/matches failed: %v", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("expected 201 Created, got %d", resp.StatusCode)
-	}
-
 	var createOut struct {
 		Match engine.MatchState `json:"match"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&createOut); err != nil {
-		t.Fatalf("decode match: %v", err)
+	if status := postJSON(t, ts.URL+"/api/matches", token, createBody, &createOut); status != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d", status)
 	}
 	matchID := createOut.Match.ID
 	p1ID := createOut.Match.Players[0].ID
@@ -69,6 +102,7 @@ func TestHTTPAndWebSocketRealtimeFlow(t *testing.T) {
 	}
 
 	// 3. Send CMD_ROLL_DICE over WebSocket
+	wsAuth(t, wsConn, token)
 	if err := wsConn.WriteJSON(engine.Command{
 		Type:     engine.CmdRollDice,
 		PlayerID: p1ID,
@@ -98,22 +132,19 @@ func TestMultiBrowserBroadcastAndReconnect(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	createBody, _ := json.Marshal(map[string]any{
+	token := registerUser(t, ts.URL, "Dona_da_Mesa")
+	createBody := map[string]any{
 		"name":         "Multi-Browser Sync",
 		"game_mode":    "ANTI_MONOPOLIST",
 		"player_names": []string{"Elizabeth", "Henry", "Josué"},
 		"auto_start":   true,
-	})
-	resp, err := http.Post(ts.URL+"/api/matches", "application/json", bytes.NewReader(createBody))
-	if err != nil {
-		t.Fatalf("create match: %v", err)
 	}
-	defer resp.Body.Close()
-
 	var out struct {
 		Match engine.MatchState `json:"match"`
 	}
-	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if status := postJSON(t, ts.URL+"/api/matches", token, createBody, &out); status != http.StatusCreated {
+		t.Fatalf("create match: %d", status)
+	}
 	matchID := out.Match.ID
 	p1ID := out.Match.Players[0].ID
 
@@ -136,6 +167,7 @@ func TestMultiBrowserBroadcastAndReconnect(t *testing.T) {
 	}
 
 	// Tab 0 sends CMD_ROLL_DICE -> ALL 3 tabs must receive STATE_UPDATE in real time!
+	wsAuth(t, tabs[0], token)
 	if err := tabs[0].WriteJSON(engine.Command{Type: engine.CmdRollDice, PlayerID: p1ID}); err != nil {
 		t.Fatalf("tab 0 write: %v", err)
 	}
@@ -211,67 +243,121 @@ func TestAuth_Matchmaking_And_InviteCode(t *testing.T) {
 	}
 	meResp.Body.Close()
 
-	// 3. Matchmaking queue with target_players=2 -> 1st creates WAITING, 2nd joins & auto-starts!
-	mm1, _ := json.Marshal(map[string]any{
-		"game_mode":      "ANTI_MONOPOLIST",
-		"target_players": 2,
-		"user_name":      "Ada_Lovelace",
-		"pawn_color":     "#9B2F00",
-	})
-	r1, _ := http.Post(ts.URL+"/api/matchmaking/join", "application/json", bytes.NewReader(mm1))
-	var mmOut1 struct {
+	alan := registerUser(t, ts.URL, "Alan_Turing")
+	grace := registerUser(t, ts.URL, "Grace_Hopper")
+
+	type matchOut struct {
 		Match engine.MatchState `json:"match"`
-	}
-	_ = json.NewDecoder(r1.Body).Decode(&mmOut1)
-	r1.Body.Close()
-	if mmOut1.Match.Status != engine.StatusWaiting || len(mmOut1.Match.Players) != 1 {
-		t.Fatalf("expected 1 player WAITING in matchmaking, got %+v", mmOut1.Match)
 	}
 
-	mm2, _ := json.Marshal(map[string]any{
-		"game_mode":      "ANTI_MONOPOLIST",
-		"target_players": 2,
-		"user_name":      "Alan_Turing",
-		"pawn_color":     "#0051AF",
-	})
-	r2, _ := http.Post(ts.URL+"/api/matchmaking/join", "application/json", bytes.NewReader(mm2))
-	var mmOut2 struct {
-		Match engine.MatchState `json:"match"`
+	// 3. Matchmaking queue with target_players=2 -> 1st creates WAITING, 2nd joins & auto-starts!
+	queue := map[string]any{"game_mode": "ANTI_MONOPOLIST", "target_players": 2}
+	var mm1, mm2 matchOut
+	postJSON(t, ts.URL+"/api/matchmaking/join", authOut.Token, queue, &mm1)
+	if mm1.Match.Status != engine.StatusWaiting || len(mm1.Match.Players) != 1 {
+		t.Fatalf("expected 1 player WAITING in matchmaking, got %+v", mm1.Match)
 	}
-	_ = json.NewDecoder(r2.Body).Decode(&mmOut2)
-	r2.Body.Close()
-	if mmOut2.Match.ID != mmOut1.Match.ID || mmOut2.Match.Status != engine.StatusInProgress {
-		t.Fatalf("expected same matchmaking room to auto-start on 2nd player, got %+v", mmOut2.Match)
+	postJSON(t, ts.URL+"/api/matchmaking/join", alan, queue, &mm2)
+	if mm2.Match.ID != mm1.Match.ID || mm2.Match.Status != engine.StatusInProgress {
+		t.Fatalf("expected same matchmaking room to auto-start on 2nd player, got %+v", mm2.Match)
+	}
+	if mm2.Match.Players[1].UserName != "Alan_Turing" {
+		t.Fatalf("seat must use the account handle, got %q", mm2.Match.Players[1].UserName)
 	}
 
 	// 4. Private room by Invite Code
-	privReq, _ := json.Marshal(map[string]any{
+	postJSON(t, ts.URL+"/api/matches", authOut.Token, map[string]any{
 		"name":         "Squad Lab IA",
 		"game_mode":    "MONOPOLIST",
 		"invite_code":  "SENHORIO-AI-9482",
 		"is_private":   true,
 		"player_names": []string{"Ada_Lovelace"},
-	})
-	pResp, _ := http.Post(ts.URL+"/api/matches", "application/json", bytes.NewReader(privReq))
-	pResp.Body.Close()
-
-	joinCodeReq, _ := json.Marshal(map[string]any{
-		"code":       "SENHORIO-AI-9482",
-		"user_name":  "Grace_Hopper",
-		"pawn_color": "#006A61",
-	})
-	jcResp, err := http.Post(ts.URL+"/api/matches/join-by-code", "application/json", bytes.NewReader(joinCodeReq))
-	if err != nil || jcResp.StatusCode != http.StatusOK {
-		t.Fatalf("join-by-code failed: status=%v err=%v", jcResp.StatusCode, err)
-	}
-	var jcOut struct {
-		Match engine.MatchState `json:"match"`
-	}
-	_ = json.NewDecoder(jcResp.Body).Decode(&jcOut)
-	jcResp.Body.Close()
-	if len(jcOut.Match.Players) != 2 {
-		t.Fatalf("expected 2 players in private invite room, got %d", len(jcOut.Match.Players))
+	}, nil)
+	var jc matchOut
+	status := postJSON(t, ts.URL+"/api/matches/join-by-code", grace, map[string]any{"code": "SENHORIO-AI-9482"}, &jc)
+	if status != http.StatusOK || len(jc.Match.Players) != 2 {
+		t.Fatalf("join-by-code: status=%d players=%d", status, len(jc.Match.Players))
 	}
 }
 
+func TestOnlySeatOwnerCanPlay(t *testing.T) {
+	store := memory.NewStore()
+	mgr := actor.NewManager(store, engine.NewEngine(nil))
+	ts := httptest.NewServer(realtime.NewServer(store, mgr, "").Handler())
+	defer ts.Close()
 
+	ada := registerUser(t, ts.URL, "Ada")
+	bob := registerUser(t, ts.URL, "Bob")
+	eve := registerUser(t, ts.URL, "Eve")
+
+	var out struct {
+		Match engine.MatchState `json:"match"`
+	}
+	create := map[string]any{"name": "Mesa", "game_mode": "ANTI_MONOPOLIST", "player_names": []string{"Ada", "Convidada"}}
+	if got := postJSON(t, ts.URL+"/api/matches", "", create, nil); got != http.StatusUnauthorized {
+		t.Fatalf("create without session: got %d, want 401", got)
+	}
+	postJSON(t, ts.URL+"/api/matches", ada, create, &out)
+	base := ts.URL + "/api/matches/" + out.Match.ID
+	adaSeat, guestSeat := out.Match.Players[0].ID, out.Match.Players[1].ID
+
+	// The name of a seat is not enough to take it over
+	if got := postJSON(t, base+"/join", eve, map[string]any{"user_name": "ada"}, nil); got != http.StatusBadRequest {
+		t.Fatalf("join with someone else's name: got %d, want 400", got)
+	}
+	if got := postJSON(t, base+"/start", eve, nil, nil); got != http.StatusForbidden {
+		t.Fatalf("outsider start: got %d, want 403", got)
+	}
+	postJSON(t, base+"/join", bob, map[string]any{"user_name": "Bob"}, nil)
+	if got := postJSON(t, base+"/start", bob, nil, nil); got != http.StatusOK {
+		t.Fatalf("participant start: got %d, want 200", got)
+	}
+
+	roll := engine.Command{Type: engine.CmdRollDice, PlayerID: adaSeat}
+	for name, tc := range map[string]struct {
+		token string
+		want  int
+	}{
+		"sem sessão":         {"", http.StatusUnauthorized},
+		"token forjado":      {ada + "x", http.StatusUnauthorized},
+		"outro participante": {bob, http.StatusForbidden},
+		"quem só assiste":    {eve, http.StatusForbidden},
+	} {
+		if got := postJSON(t, base+"/commands", tc.token, roll, nil); got != tc.want {
+			t.Errorf("%s: got %d, want %d", name, got, tc.want)
+		}
+	}
+
+	// Same rule over WebSocket
+	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/matches/"+out.Match.ID, nil)
+	if err != nil {
+		t.Fatalf("ws dial: %v", err)
+	}
+	defer c.Close()
+	expectKind := func(want string) {
+		t.Helper()
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var env struct {
+			Kind  string `json:"kind"`
+			Error string `json:"error"`
+		}
+		if err := c.ReadJSON(&env); err != nil || env.Kind != want {
+			t.Fatalf("got kind=%q error=%q err=%v, want %s", env.Kind, env.Error, err, want)
+		}
+	}
+	expectKind("INITIAL_SNAPSHOT")
+	_ = c.WriteJSON(roll)
+	expectKind("COMMAND_ERROR")
+	wsAuth(t, c, bob)
+	_ = c.WriteJSON(roll)
+	expectKind("COMMAND_ERROR")
+	wsAuth(t, c, ada)
+	_ = c.WriteJSON(roll)
+	expectKind("STATE_UPDATE")
+
+	// The local guest belongs to Ada: ownership passes, the turn rule is what blocks her (400, not 403)
+	guestRoll := engine.Command{Type: engine.CmdEndTurn, PlayerID: guestSeat}
+	if got := postJSON(t, base+"/commands", ada, guestRoll, nil); got != http.StatusBadRequest {
+		t.Fatalf("local guest command: got %d, want 400", got)
+	}
+}

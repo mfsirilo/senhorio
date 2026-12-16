@@ -4,10 +4,13 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/marcos/ojogodosenhorio/internal/domain/engine"
 	"github.com/marcos/ojogodosenhorio/internal/domain/ledger"
+	"github.com/marcos/ojogodosenhorio/internal/repository"
 	"github.com/marcos/ojogodosenhorio/internal/repository/postgres"
 )
 
@@ -33,8 +36,16 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 		t.Fatalf("run migration: %v", err)
 	}
 
+	user := &repository.UserAccount{
+		ID: uuid.NewString(), Handle: "eliza-" + uuid.NewString()[:8], Email: uuid.NewString() + "@example.org",
+		PasswordHash: "x", PawnColor: "#9B2F00", CreatedAt: time.Now().UTC(),
+	}
+	if err := store.CreateUser(ctx, user); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
 	m := engine.NewMatch("Teste ACID PostgreSQL", engine.ModeAntiMonopolist, nil)
-	p1, tx1, _ := m.AddPlayer("Elizabeth")
+	p1, tx1, _ := m.AddPlayerForUser(user.ID, "Elizabeth", "")
 	p2, tx2, _ := m.AddPlayer("Henry")
 
 	if err := store.CreateMatch(ctx, m, []ledger.Transaction{tx1, tx2}); err != nil {
@@ -58,6 +69,10 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute CMD_ROLL_DICE atomic: %v", err)
 	}
+	reloaded, err := store.GetMatch(ctx, m.ID)
+	if err != nil || !reloaded.UserControls(user.ID, p1.ID) || reloaded.UserControls(user.ID, p2.ID) {
+		t.Fatalf("seat ownership not persisted: %+v err=%v", reloaded, err)
+	}
 	if updated.Version < 3 {
 		t.Fatalf("expected version >= 3, got %d", updated.Version)
 	}
@@ -78,5 +93,4 @@ func TestPostgresStore_ACIDAndPessimisticLocking(t *testing.T) {
 	if err != nil || len(evs) < 2 {
 		t.Fatalf("expected >= 2 events in PostgreSQL, got len=%d err=%v", len(evs), err)
 	}
-	_ = p2
 }

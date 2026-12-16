@@ -13,6 +13,9 @@ var (
 	ErrMatchNotStarted     = errors.New("a partida não está em andamento")
 	ErrMatchFull           = errors.New("a partida atingiu o limite de 6 jogadores")
 	ErrNeedMinPlayers      = errors.New("são necessários pelo menos 2 jogadores para iniciar")
+	ErrNameTaken           = errors.New("este codinome já está em uso nesta mesa")
+	ErrNotYourPlayer       = errors.New("este jogador não pertence à sua conta")
+	ErrNotSeated           = errors.New("você não participa desta mesa")
 	ErrNotYourTurn         = errors.New("não é o turno deste jogador")
 	ErrInvalidPhase        = errors.New("ação inválida para a fase atual do turno")
 	ErrInsufficientFunds   = errors.New("saldo insuficiente para concluir a operação")
@@ -215,7 +218,7 @@ func (s *AntiMonopolistStrategy) HandleInsolvency(m *MatchState, bk *ledger.Book
 				ledger.AccountPlayer, player.ID, &player.Balance,
 				deficit,
 				ledger.TxPoorhouseDebtRelief,
-				"Cobertura social de insolvência pelo Tesouro Público (Casa dos Pobres)",
+				"Cobertura social de insolvência pelo Tesouro Público (Apoio Social)",
 			)
 			m.Treasury.TotalDividendsPaid += deficit
 		} else {
@@ -224,7 +227,7 @@ func (s *AntiMonopolistStrategy) HandleInsolvency(m *MatchState, bk *ledger.Book
 				ledger.AccountPlayer, player.ID, &player.Balance,
 				deficit,
 				ledger.TxPoorhouseDebtRelief,
-				"Absorção social de insolvência para acolhimento na Casa dos Pobres",
+				"Absorção social de insolvência para acolhimento no Apoio Social",
 			)
 		}
 	}
@@ -237,7 +240,7 @@ func (s *AntiMonopolistStrategy) HandleInsolvency(m *MatchState, bk *ledger.Book
 		"player_id":   player.ID,
 		"player_name": player.UserName,
 		"position":    20,
-		"reason":      "Insolvência acolhida na Casa dos Pobres (isenção de taxas e auxílio de reabilitação)",
+		"reason":      "Insolvência acolhida no Apoio Social (isenção de taxas e auxílio de reabilitação)",
 	})
 	return []GameEvent{ev}, nil
 }
@@ -255,7 +258,7 @@ func (s *AntiMonopolistStrategy) RunEndOfRoundHooks(m *MatchState, bk *ledger.Bo
 					ledger.AccountPlayer, p.ID, &p.Balance,
 					aid,
 					ledger.TxPoorhouseRelief,
-					"Auxílio social da Casa dos Pobres pago pelo Tesouro Público",
+					"Auxílio social do Apoio Social pago pelo Tesouro Público",
 				)
 				m.Treasury.TotalDividendsPaid += aid
 			} else {
@@ -264,7 +267,7 @@ func (s *AntiMonopolistStrategy) RunEndOfRoundHooks(m *MatchState, bk *ledger.Bo
 					ledger.AccountPlayer, p.ID, &p.Balance,
 					aid,
 					ledger.TxPoorhouseRelief,
-					"Auxílio mínimo de reabilitação na Casa dos Pobres",
+					"Auxílio mínimo de reabilitação no Apoio Social",
 				)
 			}
 			if p.Balance >= board.PoorhouseExitBalance {
@@ -276,7 +279,7 @@ func (s *AntiMonopolistStrategy) RunEndOfRoundHooks(m *MatchState, bk *ledger.Bo
 	// 2. Sequential Nationalization Milestones (Section 4.4)
 	// Step 2a: Railroads & Trolley (Fund >= $200)
 	if !m.Treasury.RailroadsNationalized && m.Treasury.FundBalance >= board.NationalizeRailroadsThreshold {
-		if err := nationalizeAssetsByType(m, bk, board.NodeRailroad, board.NationalizeRailroadsThreshold, "Estatização das Ferrovias e Bonde (transporte público gratuito)"); err != nil {
+		if err := nationalizeAssetsByType(m, bk, board.NodeRailroad, board.NationalizeRailroadsThreshold, "Estatização do Backbone & Mobilidade (uso público gratuito)"); err != nil {
 			return nil, err
 		}
 		m.Treasury.RailroadsNationalized = true
@@ -338,7 +341,7 @@ func (s *AntiMonopolistStrategy) RunEndOfRoundHooks(m *MatchState, bk *ledger.Bo
 			events = append(events, NewGameEvent(m.ID, EvtTreasuryNationalization, map[string]any{
 				"stage":             "SOCIAL_DIVIDEND",
 				"title":             "Dividendo Social Distribuído!",
-				"description":       fmt.Sprintf("Cada cidadão recebeu %s do Tesouro Público e o salário da Terra Mãe subiu para %s.", perPlayer.FormatBRLStyle(), m.MotherEarthWage.FormatBRLStyle()),
+				"description":       fmt.Sprintf("Cada cidadão recebeu %s do Tesouro Público e o salário da volta subiu para %s.", perPlayer.FormatBRLStyle(), m.MotherEarthWage.FormatBRLStyle()),
 				"mother_earth_wage": m.MotherEarthWage.ToDollarsFloat(),
 				"fund_balance":      m.Treasury.FundBalance.ToDollarsFloat(),
 			}))
@@ -466,7 +469,7 @@ func nationalizeLaborSectors(m *MatchState, bk *ledger.Bookkeeper, thresholdCost
 			ledger.AccountBank, ledger.SystemBankID, nil,
 			remainingBudget,
 			ledger.TxNationalizationSpend,
-			"Investimento público na socialização dos Setores Naturais de Trabalho",
+			"Investimento público na socialização dos Setores Produtivos",
 		)
 		if err != nil {
 			return err

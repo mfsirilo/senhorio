@@ -209,7 +209,7 @@ func (e *Engine) handleRollDice(m *MatchState, bk *ledger.Bookkeeper, strat Rule
 			"player_id":   player.ID,
 			"player_name": player.UserName,
 			"skipped":     true,
-			"reason":      "Acolhido na Casa dos Pobres aguardando auxílio social de reabilitação",
+			"reason":      "Acolhido no Apoio Social aguardando auxílio social de reabilitação",
 		})
 		return []GameEvent{ev}, nil
 	}
@@ -334,7 +334,7 @@ func (e *Engine) handleRollDice(m *MatchState, bk *ledger.Bookkeeper, strat Rule
 			ledger.AccountPlayer, player.ID, &player.Balance,
 			m.MotherEarthWage,
 			ledger.TxMotherEarthWage,
-			fmt.Sprintf("Salário produtivo ao completar ciclo na Terra Mãe (%s)", m.MotherEarthWage.FormatBRLStyle()),
+			fmt.Sprintf("Salário produtivo ao completar a volta (%s)", m.MotherEarthWage.FormatBRLStyle()),
 		)
 	}
 
@@ -636,7 +636,7 @@ func (e *Engine) drawAndApplyActionCard(m *MatchState, bk *ledger.Bookkeeper, st
 				ledger.AccountPlayer, player.ID, &player.Balance,
 				m.MotherEarthWage,
 				ledger.TxMotherEarthWage,
-				fmt.Sprintf("Carta %s: Salário na Terra Mãe (%s)", card.ID, m.MotherEarthWage.FormatBRLStyle()),
+				fmt.Sprintf("Carta %s: Salário da volta (%s)", card.ID, m.MotherEarthWage.FormatBRLStyle()),
 			)
 			m.TurnPhase = PhaseManagement
 		} else {
@@ -759,15 +759,15 @@ func (e *Engine) handleWorkSector(m *MatchState, bk *ledger.Bookkeeper, strat Ru
 		return nil, ErrInvalidPhase
 	}
 	if player.Status == PlayerInJail || player.Status == PlayerInPoorhouse {
-		return nil, fmt.Errorf("jogador detido ou na Casa dos Pobres não pode trabalhar em setor externo")
+		return nil, fmt.Errorf("jogador detido ou no Apoio Social não pode trabalhar em setor externo")
 	}
 	if m.WorkedThisTurn {
-		return nil, fmt.Errorf("você já trabalhou em um Setor Natural neste turno")
+		return nil, fmt.Errorf("você já trabalhou em um Setor Produtivo neste turno")
 	}
 
 	adjSpec, ok := board.AdjacentSectorForPosition(player.Position)
 	if !ok {
-		return nil, fmt.Errorf("sua posição atual (Casa %d) não é adjacente a um dos 4 Setores Naturais de Trabalho", player.Position)
+		return nil, fmt.Errorf("sua posição atual (Casa %d) não é adjacente a um dos 4 Setores Produtivos", player.Position)
 	}
 	if requestedSector != "" && requestedSector != adjSpec.ID {
 		return nil, fmt.Errorf("na Casa %d você só está adjacente ao setor %s", player.Position, adjSpec.NamePT)
@@ -788,13 +788,13 @@ func (e *Engine) handleWorkSector(m *MatchState, bk *ledger.Bookkeeper, strat Ru
 
 func (e *Engine) handleSpeculateBet(m *MatchState, bk *ledger.Bookkeeper, player *Player) ([]GameEvent, error) {
 	if player.Position != 8 {
-		return nil, fmt.Errorf("apenas jogadores na Casa 8 (Bolsa de Especulação) podem especular")
+		return nil, fmt.Errorf("apenas jogadores na Casa 8 (Bolsa Cripto) podem especular")
 	}
 	if m.TurnPhase != PhaseAwaitingDecision && m.TurnPhase != PhaseManagement {
 		return nil, ErrInvalidPhase
 	}
 	if m.SpeculatedThisTurn {
-		return nil, fmt.Errorf("apenas uma aposta na Bolsa de Especulação é permitida por turno")
+		return nil, fmt.Errorf("apenas uma aposta na Bolsa Cripto é permitida por turno")
 	}
 	if player.Balance < board.SpeculationAnte {
 		return nil, ErrInsufficientFunds
@@ -816,7 +816,7 @@ func (e *Engine) handleSpeculateBet(m *MatchState, bk *ledger.Bookkeeper, player
 			ledger.AccountPlayer, player.ID, &player.Balance,
 			netDelta,
 			ledger.TxSpeculationPayout,
-			fmt.Sprintf("Ganho na Bolsa de Especulação (soma %d -> +%s)", sum, netDelta.FormatBRLStyle()),
+			fmt.Sprintf("Ganho na Bolsa Cripto (soma %d -> +%s)", sum, netDelta.FormatBRLStyle()),
 		)
 	} else if sum == 2 || sum == 3 || sum == 12 {
 		// Loses ante ($10) to owner of Casa 8 or PublicTreasury
@@ -832,7 +832,7 @@ func (e *Engine) handleSpeculateBet(m *MatchState, bk *ledger.Bookkeeper, player
 					ledger.AccountPlayer, owner.ID, &owner.Balance,
 					board.SpeculationAnte,
 					ledger.TxSpeculationAnte,
-					fmt.Sprintf("Perda na Bolsa de Especulação (soma %d) paga a %s", sum, owner.UserName),
+					fmt.Sprintf("Perda na Bolsa Cripto (soma %d) paga a %s", sum, owner.UserName),
 				)
 				paidOwner = true
 			}
@@ -844,7 +844,7 @@ func (e *Engine) handleSpeculateBet(m *MatchState, bk *ledger.Bookkeeper, player
 				destType, destID, destBal,
 				board.SpeculationAnte,
 				ledger.TxSpeculationAnte,
-				fmt.Sprintf("Perda na Bolsa de Especulação (soma %d) recolhida ao fundo", sum),
+				fmt.Sprintf("Perda na Bolsa Cripto (soma %d) recolhida ao fundo", sum),
 			)
 		}
 	}

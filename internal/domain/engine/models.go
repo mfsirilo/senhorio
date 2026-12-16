@@ -142,6 +142,7 @@ type InventoryItem struct {
 type Player struct {
 	ID                 string          `json:"id"`
 	MatchID            string          `json:"match_id"`
+	UserID             string          `json:"user_id,omitempty"` // Conta que controla este peão
 	UserName           string          `json:"user_name"`
 	Color              string          `json:"color"`
 	TurnOrder          int             `json:"turn_order"`
@@ -328,14 +329,37 @@ func NewMatch(name string, mode GameMode, rng *rand.Rand) *MatchState {
 
 // AddPlayer registers a new participant before match start.
 func (m *MatchState) AddPlayer(userName string) (*Player, ledger.Transaction, error) {
-	return m.AddPlayerWithColor(userName, "")
+	return m.AddPlayerForUser("", userName, "")
 }
 
-// AddPlayerWithColor registers a participant with an optional preferred pawn color.
-// If a player with the same handle is already in this WAITING room, returns the existing player idempotently.
-func (m *MatchState) AddPlayerWithColor(userName string, preferredColor string) (*Player, ledger.Transaction, error) {
+// UserControls reports whether the account owns the given player seat.
+func (m *MatchState) UserControls(userID, playerID string) bool {
+	p := m.FindPlayer(playerID)
+	return userID != "" && p != nil && p.UserID == userID
+}
+
+// UserIsSeated reports whether the account owns at least one seat in this match.
+func (m *MatchState) UserIsSeated(userID string) bool {
+	for _, p := range m.Players {
+		if userID != "" && p.UserID == userID {
+			return true
+		}
+	}
+	return false
+}
+
+// AddPlayerForUser registers a participant controlled by the account userID, with an optional pawn color.
+// One account may control several seats (local table). Re-adding a seat the account already controls is
+// idempotent; a name held by another account is rejected. Seats created before ownership existed
+// (empty UserID) are claimed by the first account that joins with that name.
+func (m *MatchState) AddPlayerForUser(userID string, userName string, preferredColor string) (*Player, ledger.Transaction, error) {
 	for _, existing := range m.Players {
 		if strings.EqualFold(existing.UserName, userName) {
+			if existing.UserID == "" {
+				existing.UserID = userID
+			} else if existing.UserID != userID {
+				return nil, ledger.Transaction{}, ErrNameTaken
+			}
 			return existing, ledger.Transaction{}, nil
 		}
 	}
@@ -377,6 +401,7 @@ func (m *MatchState) AddPlayerWithColor(userName string, preferredColor string) 
 	p := &Player{
 		ID:        uuid.NewString(),
 		MatchID:   m.ID,
+		UserID:    userID,
 		UserName:  userName,
 		Color:     color,
 		TurnOrder: order,

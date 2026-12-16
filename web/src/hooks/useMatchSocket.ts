@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiPost, getToken } from '../session';
 import { GameCommand, GameEvent, MatchState } from '../types';
 
 interface WsEnvelope {
@@ -100,6 +101,7 @@ export function useMatchSocket(matchId: string | null) {
           return;
         }
         attempt = 0;
+        ws.send(JSON.stringify({ type: 'AUTH', token: getToken() || '' }));
         setConnected(true);
         // Refresh full event history on (re)connect
         fetchSnapshotHttp(matchId);
@@ -196,11 +198,7 @@ export function useMatchSocket(matchId: string | null) {
         return;
       }
       // HTTP fallback (still goes through Actor on backend, broadcasting to all WS tabs!)
-      const resp = await fetch(`/api/matches/${matchId}/commands`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cmd),
-      });
+      const resp = await apiPost(`/api/matches/${matchId}/commands`, cmd);
       const data = await resp.json();
       if (!resp.ok) {
         setLastError(data?.error || 'Falha ao enviar comando');
@@ -220,6 +218,7 @@ export function useMatchSocket(matchId: string | null) {
     events,
     connected,
     lastError,
+    setLastError,
     clearError,
     lastDice,
     lastCard,

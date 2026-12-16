@@ -5,21 +5,12 @@ import { Board1906 } from './components/Board1906';
 import { LobbyView } from './components/LobbyView';
 import { SyncView } from './components/SyncView';
 import { useMatchSocket } from './hooks/useMatchSocket';
+import { apiPost, clearSession, getToken, loadSessionUser, resolveActingPlayer, saveSession } from './session';
 import { BoardCatalog, LaborSectorSpec, UserAccount } from './types';
-
-const STORAGE_TOKEN_KEY = 'senhorio_auth_token';
-const STORAGE_USER_KEY = 'senhorio_auth_user';
 
 export const App: React.FC = () => {
   const [catalog, setCatalog] = useState<BoardCatalog | null>(null);
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_USER_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(loadSessionUser);
 
   const [activeMatchId, setActiveMatchId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -39,8 +30,8 @@ export const App: React.FC = () => {
   const [selectedSector, setSelectedSector] = useState<LaborSectorSpec | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const { match, setMatch, events, connected, lastError, lastDice, lastCard, sendCommand } =
-    useMatchSocket(activeMatchId);
+  const { match, setMatch, events, connected, lastError, setLastError, lastDice, lastCard, sendCommand } =
+    useMatchSocket(currentUser ? activeMatchId : null);
 
   // Load Master Board Catalog
   useEffect(() => {
@@ -52,47 +43,38 @@ export const App: React.FC = () => {
 
   // Validate stored auth token on boot
   useEffect(() => {
-    const token = localStorage.getItem(STORAGE_TOKEN_KEY);
+    const token = getToken();
     if (!token) return;
     fetch('/api/auth/me', {
       headers: { Authorization: `Bearer ${token}` },
     })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (r.status === 401) {
+          // Sessão expirada ou revogada: volta ao login mantendo o link da sala
+          clearSession();
+          setCurrentUser(null);
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((data) => {
         if (data?.user) {
           setCurrentUser(data.user);
-          localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(data.user));
+          saveSession(data.user);
         }
       })
       .catch(() => {});
   }, []);
 
-  // When entering an invited match while logged in, auto-bind perspective if matching player exists
-  useEffect(() => {
-    if (!match || !currentUser) return;
-    const saved = sessionStorage.getItem('senhorio_control_player');
-    if (saved && saved !== 'AUTO' && match.players.some((p) => p.id === saved)) {
-      return;
-    }
-    // If match only has 1 real matching user and others joined remotely, keep AUTO unless user picks or joined via matchmaking
-  }, [match, currentUser]);
-
   const handleAuthenticated = async (user: UserAccount, token: string) => {
-    localStorage.setItem(STORAGE_TOKEN_KEY, token);
-    localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user));
+    saveSession(user, token);
     setCurrentUser(user);
 
     // If user arrived via a direct ?match=UUID invite link and room is WAITING, join automatically!
     if (activeMatchId) {
       try {
-        await fetch('/api/matches/join-by-code', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code: activeMatchId,
-            user_name: user.handle,
-            pawn_color: user.pawn_color,
-          }),
+        await apiPost('/api/matches/join-by-code', {
+          code: activeMatchId,
+          pawn_color: user.pawn_color,
         });
       } catch {
         // ignore if already started
@@ -101,8 +83,7 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem(STORAGE_TOKEN_KEY);
-    localStorage.removeItem(STORAGE_USER_KEY);
+    clearSession();
     sessionStorage.removeItem('senhorio_control_player');
     setCurrentUser(null);
     selectMatch(null);
@@ -124,36 +105,29 @@ export const App: React.FC = () => {
 
   const handleJoinPlayer = async (userName: string) => {
     if (!activeMatchId) return;
-    const resp = await fetch(`/api/matches/${activeMatchId}/join`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_name: userName }),
-    });
+    const resp = await apiPost(`/api/matches/${activeMatchId}/join`, { user_name: userName });
     const data = await resp.json();
     if (resp.ok && data.match) {
       setMatch(data.match);
+    } else {
+      setLastError(data?.error || 'Não foi possível concluir a ação');
     }
   };
 
   const handleStartMatch = async () => {
     if (!activeMatchId) return;
-    const resp = await fetch(`/api/matches/${activeMatchId}/start`, {
-      method: 'POST',
-    });
+    const resp = await apiPost(`/api/matches/${activeMatchId}/start`);
     const data = await resp.json();
     if (resp.ok && data.match) {
       setMatch(data.match);
+    } else {
+      setLastError(data?.error || 'Não foi possível concluir a ação');
     }
   };
 
-  const currentTurnPlayer =
-    match?.players.find((p) => p.turn_order === match.current_player_order) || null;
-  const actingPlayer =
-    controlPlayerId === 'AUTO'
-      ? currentTurnPlayer
-      : match?.players.find((p) => p.id === controlPlayerId) || currentTurnPlayer;
+  const actingPlayer = match ? resolveActingPlayer(match, controlPlayerId, currentUser?.id) : null;
 
-  const isAuthScreen = !currentUser && !activeMatchId;
+  const isAuthScreen = !currentUser;
 
   return (
     <div className="min-h-screen flex flex-col bg-light-background text-light-on-background font-body">
@@ -221,7 +195,7 @@ export const App: React.FC = () => {
               </>
             )}
 
-            {activeMatchId && (
+            {currentUser && activeMatchId && (
               <>
                 {match && (
                   <button
@@ -256,10 +230,10 @@ export const App: React.FC = () => {
       </header>
 
       {/* Roteamento das 4 Telas */}
-      {!currentUser && !activeMatchId ? (
+      {!currentUser ? (
         /* Tela 0 — Apresentação, Login & Pré-cadastro */
         <AuthView onAuthenticated={handleAuthenticated} />
-      ) : !activeMatchId && currentUser ? (
+      ) : !activeMatchId ? (
         /* Tela 1 — Salão Principal (Matchmaking & Sala por Convite) */
         <LobbyView
           currentUser={currentUser}
@@ -300,6 +274,8 @@ export const App: React.FC = () => {
             connected={connected}
             lastError={lastError}
             controlPlayerId={controlPlayerId}
+            actingPlayer={actingPlayer}
+            currentUserId={currentUser.id}
             selectedNodeIndex={selectedNodeIndex}
             selectedSector={selectedSector}
             onChangeControlPlayer={setControlPlayerId}
@@ -310,6 +286,7 @@ export const App: React.FC = () => {
             onSendCommand={sendCommand}
             onStartMatch={handleStartMatch}
             onJoinPlayer={handleJoinPlayer}
+            currentUserHandle={currentUser.handle}
           />
         </main>
       )}
