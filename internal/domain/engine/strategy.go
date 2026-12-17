@@ -486,12 +486,9 @@ func (s *AntiMonopolistStrategy) CheckVictory(m *MatchState) (bool, string, map[
 	if len(contenders) == 0 {
 		return false, "", nil
 	}
-	minWorth := board.Money(-1)
-	for _, p := range contenders {
-		nw := m.CalculateNetWorth(p.ID)
-		if minWorth < 0 || nw < minWorth {
-			minWorth = nw
-		}
+	minWorth := m.CalculateNetWorth(contenders[0].ID)
+	for _, p := range contenders[1:] {
+		minWorth = min(minWorth, m.CalculateNetWorth(p.ID))
 	}
 	if minWorth >= board.CollectiveWinNetWorth {
 		summary := fmt.Sprintf("Vitória Coletiva Georgista! Todos os participantes atingiram prosperidade compartilhada (menor patrimônio: %s).", minWorth.FormatBRLStyle())
