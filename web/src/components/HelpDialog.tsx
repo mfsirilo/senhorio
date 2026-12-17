@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDraggable } from '../useDraggable';
 import { helpTopics, whatNow } from '../help';
 import { BoardCatalog, MatchState, Player } from '../types';
 
@@ -18,6 +19,7 @@ const normalize = (s: string) =>
 
 export const HelpDialog: React.FC<HelpDialogProps> = ({ catalog, match, actingPlayer, currentUserId, onClose }) => {
   const ref = useRef<HTMLDialogElement>(null);
+  const handle = useDraggable(ref, 'help');
   const [query, setQuery] = useState('');
 
   useEffect(() => {
@@ -44,7 +46,9 @@ export const HelpDialog: React.FC<HelpDialogProps> = ({ catalog, match, actingPl
       className="app-dialog w-[min(640px,calc(100vw-16px))]"
     >
       <div className="flex flex-col max-h-[calc(100dvh-24px)]">
-        <header className="flex items-center justify-between gap-2 px-gutter-lg py-gutter-sm border-b-[1.5px] border-light-on-surface">
+        <header
+          {...handle}
+          className="flex items-center justify-between gap-2 px-gutter-lg py-gutter-sm border-b-[1.5px] border-light-on-surface">
           <h2 id="help-title" className="font-headline text-title-lg text-light-on-surface">
             Ajuda
           </h2>

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useDraggable } from '../useDraggable';
 import { propertyAdvice } from '../property';
 import { AuctionState, BoardCatalog, formatDollars, formatMoneyCents, GameCommand, isOut, MatchState, Player } from '../types';
 import { AuctionCountdown, useAuctionSeconds } from './AuctionCountdown';
@@ -33,6 +34,7 @@ export const AuctionDialog: React.FC<AuctionDialogProps> = ({ catalog, match, au
   }, [deciding]);
 
   const open = mine.length > 0 && !hidden && Boolean(node);
+  const handle = useDraggable(ref, 'auction', open);
   useEffect(() => {
     if (open) ref.current?.showModal();
   }, [open]);
@@ -64,7 +66,9 @@ export const AuctionDialog: React.FC<AuctionDialogProps> = ({ catalog, match, au
       className="app-dialog auction-dialog w-[min(460px,calc(100vw-16px))]"
     >
       <div className="flex flex-col max-h-[calc(100dvh-16px)]">
-        <header className="flex items-center justify-between gap-2 pl-gutter-lg pr-gutter-sm py-1 bg-light-primary text-light-on-primary">
+        <header
+          {...handle}
+          className="flex items-center justify-between gap-2 pl-gutter-lg pr-gutter-sm py-1 bg-light-primary text-light-on-primary">
           <h2 id="auction-title" className="flex items-center gap-1.5 font-headline text-title-lg">
             <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
               gavel

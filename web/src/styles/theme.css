@@ -63,6 +63,17 @@
   animation: pawnFloat 1.4s ease-in-out infinite;
 }
 
+/* Cabeçalho que arrasta a janela */
+[data-drag-handle] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+[data-drag-handle]:active {
+  cursor: grabbing;
+}
+
 /* Janelas de ajuda e confirmação */
 .app-dialog {
   padding: 0;

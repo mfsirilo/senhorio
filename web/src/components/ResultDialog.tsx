@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useDraggable } from '../useDraggable';
 import { WorthItem, worthBreakdown } from '../netWorth';
 import { BoardCatalog, formatMoneyCents, isOut, MatchState, Player } from '../types';
 
@@ -13,6 +14,7 @@ interface ResultDialogProps {
 /** Resultado da partida: um card por jogador, explicando de onde vem o patrimônio de cada um. */
 export const ResultDialog: React.FC<ResultDialogProps> = ({ catalog, match, currentUserId, onClose, onLeave }) => {
   const ref = useRef<HTMLDialogElement>(null);
+  const handle = useDraggable(ref, 'result');
   useEffect(() => {
     ref.current?.showModal();
   }, []);
@@ -30,7 +32,9 @@ export const ResultDialog: React.FC<ResultDialogProps> = ({ catalog, match, curr
       className="app-dialog auction-dialog w-[min(920px,calc(100vw-16px))]"
     >
       <div className="flex flex-col max-h-[calc(100dvh-16px)]">
-        <header className="flex items-center justify-between gap-2 pl-gutter-lg pr-gutter-sm py-1 bg-light-secondary text-light-on-secondary">
+        <header
+          {...handle}
+          className="flex items-center justify-between gap-2 pl-gutter-lg pr-gutter-sm py-1 bg-light-secondary text-light-on-secondary">
           <h2 id="result-title" className="flex items-center gap-1.5 font-headline text-title-lg">
             <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
               flag

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useDraggable, wasDragged } from '../useDraggable';
 import { currentRent, propertyAdvice } from '../property';
 import { BoardCatalog, BoardNodeSpec, formatMoneyCents, GameCommand, isOut, MatchState, Player } from '../types';
 
@@ -59,17 +60,27 @@ interface PropertyCardProps {
   onCover?: (px: number) => void;
 }
 
+/** Faixa da direita do tabuleiro coberta pela carta; 0 se ela foi levada para outro canto. */
+function coveredRight(card: HTMLElement): number {
+  const board = card.parentElement!.getBoundingClientRect();
+  const { left, right } = card.getBoundingClientRect();
+  const onRight = left > board.left + board.width * 0.3 && left < board.right && right > board.right - 40;
+  return onRight ? board.right - left + 8 : 0;
+}
+
 const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node, me, buying, onClose, onSendCommand, onCover }) => {
   const [hidden, setHidden] = useState(false);
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => {
     // No 2D o tabuleiro pode ser maior que a tela, e a carta abre no meio dele
-    if (!onCover && !hidden) cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    onCover?.(hidden ? 0 : (cardRef.current?.offsetWidth || 0) + 16);
+    if (!onCover && !hidden && !wasDragged('property')) cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    onCover?.(hidden || !cardRef.current ? 0 : coveredRight(cardRef.current));
     return () => onCover?.(0);
   }, [hidden]);
 
   const { rents, rentNote, pros, cons } = propertyAdvice(catalog, match, node, me);
+  const handle = useDraggable(cardRef, 'property', !hidden, (el) => onCover?.(coveredRight(el)));
+
   const asset = match.assets.find((a) => a.board_index === node.index);
   const owner = match.players.find((p) => p.id === asset?.owner_player_id) || null;
   const isPublic = !!asset?.is_publicly_owned;
@@ -113,7 +124,7 @@ const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node, me, b
     );
 
   return (
-    <div className={`absolute inset-0 z-20 p-2 flex items-center pointer-events-none ${onCover ? 'justify-end' : 'justify-center'}`}>
+    <div className={`absolute inset-0 z-40 p-2 flex items-center pointer-events-none ${onCover ? 'justify-end' : 'justify-center'}`}>
       <section
         ref={cardRef}
         role="dialog"
@@ -121,6 +132,7 @@ const PropertyCard: React.FC<PropertyCardProps> = ({ catalog, match, node, me, b
         className="property-card pointer-events-auto max-h-full flex flex-col bg-light-surface-container-lowest border-2 border-light-on-surface rounded-md shadow-[0_4px_0_#1C1B1A] overflow-hidden"
       >
         <header
+          {...handle}
           className="flex items-start justify-between gap-2 px-gutter-md py-gutter-sm border-b-2 border-light-on-surface"
           style={lot ? { borderTop: `14px solid ${node.color_hex}` } : undefined}
         >

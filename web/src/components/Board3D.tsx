@@ -91,9 +91,9 @@ const Board3D: React.FC<Board3DProps> = (props) => {
   return (
     <section
       aria-label="Tabuleiro 3D"
-      className="board-3d relative rounded-md overflow-hidden border-[1.5px] border-light-on-surface shadow-[0_2px_0_#1C1B1A]"
+      className="board-3d relative rounded-md border-[1.5px] border-light-on-surface shadow-[0_2px_0_#1C1B1A]"
     >
-      <div ref={hostRef} className="absolute inset-0" />
+      <div ref={hostRef} className="absolute inset-0 rounded overflow-hidden" />
 
       <div className="absolute left-2 top-2 flex flex-wrap gap-1.5">
         <button type="button" className={buttonClass} onClick={() => sceneRef.current?.resetCamera()}>
