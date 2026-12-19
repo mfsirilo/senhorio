@@ -23,7 +23,7 @@ test:
 	@if [ -n "$(GO_BIN)" ]; then \
 		go test -count=1 ./... -v; \
 	else \
-		$(DOCKER) run --rm -v "$(PWD):/app:Z" -w /app docker.io/library/golang:1.24-alpine go test -count=1 ./... -v; \
+		$(DOCKER) run --rm -v "$(PWD):/app:Z" -w /app docker.io/library/golang:1.26-alpine go test -count=1 ./... -v; \
 	fi
 
 up:

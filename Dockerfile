@@ -12,7 +12,7 @@ COPY web/ ./
 RUN npm run build
 
 # Stage 2: Build Authoritative Backend (Go)
-FROM docker.io/library/golang:1.24-alpine AS go-builder
+FROM docker.io/library/golang:1.26-alpine AS go-builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
@@ -21,7 +21,7 @@ COPY internal/ ./internal/
 RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/senhorio-server ./cmd/server
 
 # Stage 3: Minimal Production Runtime
-FROM docker.io/library/alpine:3.20
+FROM docker.io/library/alpine:3.23
 WORKDIR /srv/app
 COPY --from=go-builder /bin/senhorio-server /srv/app/senhorio-server
 COPY --from=web-builder /app/web/dist /srv/app/web/dist
