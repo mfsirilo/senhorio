@@ -90,7 +90,7 @@ jobs:
           git checkout -q FETCH_HEAD
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version: stable   # o osv-scanner pede um Go mais novo que o do projeto
       - name: osv-scanner (go.mod e package-lock.json)
         run: |
           go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
